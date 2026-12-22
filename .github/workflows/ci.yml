@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # the release workflow runs these checks first
 
 permissions:
   contents: read
@@ -11,7 +12,10 @@ permissions:
 jobs:
   test:
     name: Build & Test
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -22,10 +26,10 @@ jobs:
           go-version: stable
 
       - name: Build
-        run: go build ./...
+        run: make build
 
       - name: Test
-        run: go test -race ./...
+        run: make test
 
   lint:
     name: Lint
@@ -43,4 +47,4 @@ jobs:
         run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin"
 
       - name: Lint
-        run: "$(go env GOPATH)/bin/golangci-lint run"
+        run: make lint
