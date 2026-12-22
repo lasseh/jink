@@ -2,7 +2,7 @@
 
 **Ink your JunOS config.** Terminal syntax highlighter for JunOS (Juniper Networks) configuration with real-time SSH session highlighting and pipe support.
 
-![Demo](https://img.shields.io/badge/go-1.22+-blue.svg)
+![Demo](https://img.shields.io/badge/go-1.26+-blue.svg)
 
 ## Features
 
@@ -34,7 +34,7 @@ Download the latest archive for your platform from the [releases page](https://g
 
 ```bash
 wget <release url>
-tar -zxvf jink_*_linux_amd64.tar.gz -C /usr/local/bin
+sudo tar -zxvf jink_*_linux_amd64.tar.gz -C /usr/local/bin jink
 ```
 
 ### From Source
@@ -233,14 +233,14 @@ import "github.com/lasseh/jink/highlighter"
 
 // Use a specific theme
 hl := highlighter.NewWithTheme(highlighter.MonokaiTheme())
-colored := hl.Highlight(config)
+fmt.Println(hl.Highlight(config))
 
 // Or get theme by name
-theme := highlighter.ThemeByName("nord")
-hl := highlighter.NewWithTheme(theme)
+hl.SetTheme(highlighter.ThemeByName("nord"))
+fmt.Println(hl.Highlight(config))
 
 // List available themes
-themes := highlighter.ThemeNames() // ["tokyonight", "vibrant", "solarized", ...]
+fmt.Println(highlighter.ThemeNames()) // [tokyonight vibrant solarized ...]
 ```
 
 ### Streaming
