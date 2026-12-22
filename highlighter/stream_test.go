@@ -26,6 +26,7 @@ var streamFixtures = map[string]string{
 	"stray escape":    "abc \x1b",
 	"private mode":    "\x1b[?25lset system\x1b[?25h\r\n",
 	"reverse video":   "\x1b[7mset system\x1b[27m up\r\n",
+	"full-screen":     "\x1b[?1049h\x1b[2Jset system\x1b[?1049l$ set up\r\n",
 	"no newline":      "user@r> ",
 }
 
@@ -339,6 +340,41 @@ func TestDetectingStreamKeepsModeOfUndetectedHeader(t *testing.T) {
 	writeAll(t, h.NewDetectingStream(&out), []string{"Name   State   Flags\n", "ge-0/0/0 up\n"})
 	if want := h.theme.GetColor(lexer.TokenStateGood) + "up"; !strings.Contains(out.String(), want) {
 		t.Errorf("row lost the header's show mode: %q", out.String())
+	}
+}
+
+func TestStreamLeavesRemoteStylingAlone(t *testing.T) {
+	const text = "set system"
+	untouched := map[string]string{
+		"reverse video":         "\x1b[7m",
+		"color":                 "\x1b[01;32m",
+		"256 colors":            "\x1b[38;5;0m",
+		"RGB background":        "\x1b[48;2;0;0;0m",
+		"RGB with colons":       "\x1b[38:2::0:0:0m",
+		"bold after a reset":    "\x1b[0;1m",
+		"one of two turned off": "\x1b[1;4m\x1b[24m",
+		"full-screen program":   "\x1b[?1049h\x1b[m",
+	}
+	for name, before := range untouched {
+		if got := runStream(t, []string{before + text}); got != before+text {
+			t.Errorf("%s: got %q, want it unchanged", name, got)
+		}
+	}
+
+	colored := map[string]string{
+		"reset":                  "\x1b[7m\x1b[0m",
+		"empty reset":            "\x1b[1;31m\x1b[m",
+		"attributes turned off":  "\x1b[1;3;5;7;31;41m\x1b[22;23;25;27;39;49m",
+		"full-screen left":       "\x1b[?1049h\x1b[?1049l",
+		"terminal reset":         "\x1b[7m\x1b[?1049h\x1bc",
+		"keyboard setting":       "\x1b[>4;2m",
+		"other private sequence": "\x1b[?25h",
+	}
+	want := runStream(t, []string{text})
+	for name, before := range colored {
+		if got := runStream(t, []string{before + text}); got != before+want {
+			t.Errorf("%s: got %q, want %q", name, got, before+want)
+		}
 	}
 }
 

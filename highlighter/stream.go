@@ -34,6 +34,9 @@ const (
 // the same bytes when a split falls inside a word. The bytes themselves never
 // change, apart from the color codes added around them.
 //
+// Text that the remote program styles itself, or shows full-screen, is left as
+// it is.
+//
 // A Stream is not safe for concurrent use.
 type Stream struct {
 	h            *Highlighter
@@ -46,6 +49,7 @@ type Stream struct {
 	commanded    bool            // mode comes from a typed command, not from detection
 	inComment    bool            // the line started inside a /* */ comment
 	commentOpen  bool            // the line so far ends inside a /* */ comment
+	remote       remoteStyle     // styling the remote program does itself
 }
 
 // NewStream returns a Stream that highlights everything written to it and
@@ -134,6 +138,7 @@ func (s *Stream) writeComplete(out *bytes.Buffer, data string) {
 	for _, seg := range extractSegments(data) {
 		if seg.isEscape {
 			out.WriteString(seg.text)
+			s.remote.update(seg.text)
 		} else {
 			s.writeText(out, seg.text)
 		}
@@ -189,6 +194,13 @@ func (s *Stream) writeRun(out *bytes.Buffer, run string) {
 		return
 	}
 	s.requireJunOS = false
+
+	if s.remote.active() {
+		out.WriteString(run)
+		s.commentOpen = s.inComment
+		s.remember(run)
+		return
+	}
 
 	skip := len(s.line)
 	if s.inComment {
