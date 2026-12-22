@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lasseh/jink/lexer"
 )
@@ -245,6 +246,26 @@ func TestStreamFlushWritesHeldBytes(t *testing.T) {
 	}
 	if out.String() != "\x1b[1" {
 		t.Errorf("Flush wrote %q", out.String())
+	}
+}
+
+func TestStreamKeepsCharactersWhole(t *testing.T) {
+	const input = "set description Tromsø→Bodø 日本 😀\n"
+	for size := 1; size <= 5; size++ {
+		output := runStream(t, chunk(input, size))
+		if !utf8.ValidString(output) {
+			t.Errorf("chunk size %d: color code inside a character: %q", size, output)
+		}
+		assertPreserved(t, input, chunk(input, size))
+	}
+
+	// Bytes that aren't UTF-8 pass through too.
+	assertPreserved(t, "set \xe5\xf0\x9f a\xff\n\xf0\x9f", chunk("set \xe5\xf0\x9f a\xff\n\xf0\x9f", 1))
+}
+
+func TestStreamBackspaceRemovesWholeCharacter(t *testing.T) {
+	if got, want := runStream(t, []string{"ø\b", "set"}), "\b"+runStream(t, []string{"set"}); !strings.HasSuffix(got, want) {
+		t.Errorf("got %q, want it to end with %q", got, want)
 	}
 }
 

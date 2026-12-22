@@ -5,6 +5,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lasseh/jink/lexer"
 )
@@ -36,7 +37,7 @@ type Stream struct {
 	h            *Highlighter
 	w            io.Writer
 	requireJunOS bool            // leave text uncolored until it looks like JunOS
-	held         []byte          // unfinished escape sequence
+	held         []byte          // unfinished escape sequence or character
 	inString     bool            // inside a string sequence too long to hold
 	line         []byte          // text already written on the current line
 	mode         lexer.ParseMode // mode carried over from earlier lines
@@ -54,8 +55,9 @@ func (h *Highlighter) NewDetectingStream(w io.Writer) *Stream {
 	return &Stream{h: h, w: w, requireJunOS: true}
 }
 
-// Write highlights p and writes the result to the underlying writer. An
-// escape sequence cut off at the end of p is held until the next Write or Flush.
+// Write highlights p and writes the result to the underlying writer. An escape
+// sequence or UTF-8 character cut off at the end of p is held until the next
+// Write or Flush.
 func (s *Stream) Write(p []byte) (int, error) {
 	data := p
 	if len(s.held) > 0 {
@@ -71,7 +73,9 @@ func (s *Stream) Write(p []byte) (int, error) {
 	text := string(data)
 	k := incompleteEscapeStart(text)
 	if k < 0 {
-		s.writeComplete(&out, text)
+		k = incompleteRuneStart(text)
+		s.writeComplete(&out, text[:k])
+		s.held = []byte(text[k:])
 	} else {
 		s.writeComplete(&out, text[:k])
 		rest := text[k:]
@@ -145,7 +149,8 @@ func (s *Stream) writeText(out *bytes.Buffer, text string) {
 		if text[i] != '\b' {
 			s.line = s.line[:0]
 		} else if len(s.line) > 0 {
-			s.line = s.line[:len(s.line)-1]
+			_, size := utf8.DecodeLastRune(s.line)
+			s.line = s.line[:len(s.line)-size]
 		}
 		text = text[i+1:]
 	}
@@ -183,6 +188,20 @@ func (s *Stream) remember(run string) {
 	if len(s.line) > lineContextLimit {
 		s.line = s.line[:0]
 	}
+}
+
+// incompleteRuneStart returns the index where a UTF-8 character cut off at the
+// end of text begins, or len(text) if there is none.
+func incompleteRuneStart(text string) int {
+	for i := len(text) - 1; i >= 0 && i > len(text)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(text[i]) {
+			if !utf8.FullRuneInString(text[i:]) {
+				return i
+			}
+			break
+		}
+	}
+	return len(text)
 }
 
 // isStringEscape reports whether sequence is a string sequence, which runs
