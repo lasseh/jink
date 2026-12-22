@@ -85,7 +85,7 @@ var (
 		// Routing protocols
 		"ospf": true, "ospf3": true, "bgp": true, "isis": true, "is-is": true,
 		"rip": true, "ripng": true, "ldp": true, "rsvp": true,
-		"mpls": true, "vpls": true, "evpn": true, "pim": true,
+		"mpls": true, "vpls": true, "pim": true,
 		"igmp": true, "mld": true, "msdp": true, "bfd": true,
 		"lacp": true, "lldp": true, "lldp-med": true, "rstp": true,
 		"mstp": true, "vstp": true, "stp": true, "vrrp": true,
@@ -99,12 +99,12 @@ var (
 		"bridge": true, "ethernet-switching": true,
 		"inet-vpn": true, "inet6-vpn": true, "l2vpn": true,
 		// Services
-		"ssh": true, "telnet": true, "ftp": true, "tftp": true,
+		"ftp": true, "tftp": true,
 		"http": true, "https": true, "ntp": true, "dns": true,
 		"dhcp": true, "radius": true, "tacplus": true, "syslog": true,
 		"netconf": true, "junoscript": true,
 		// Data Center / EVPN-VXLAN protocols
-		"vxlan": true, "vtep": true, "vni": true, "esi": true,
+		"vtep": true, "vni": true, "esi": true,
 		"l2circuit": true, "l3vpn": true, "mc-lag": true,
 		"igmp-snooping": true, "mld-snooping": true, "l2-learning": true,
 		// Segment Routing
@@ -113,22 +113,20 @@ var (
 		"sr-te": true, "sr-mpls": true, "sr-policy": true,
 		// Subscriber/BNG protocols
 		"pppoe": true, "ppp": true, "l2tp": true, "dhcpv6": true,
-		"diameter": true, "gx": true, "gy": true,
+		"gx": true, "gy": true,
 		"nasreq": true, "subscriber": true,
 		// IKE/IPsec
 		"ike": true, "ipsec": true,
 		// ALGs
 		"alg": true, "sip": true, "h323": true, "mgcp": true,
 		"sccp": true, "rtsp": true, "pptp": true, "sunrpc": true, "msrpc": true,
-		// Automation/Telemetry
-		"gnmi": true, "grpc": true, "openconfig": true,
 	}
 
 	actions = map[string]bool{
 		// Basic firewall actions
 		"accept": true, "reject": true, "discard": true, "deny": true,
 		"permit": true, "next": true, "next-term": true,
-		"count": true, "log": true, "syslog": true, "sample": true,
+		"count": true, "log": true, "sample": true,
 		"port-mirror": true, "analyzer": true,
 		// Routing policy actions
 		"next-hop": true, "self": true, "table": true, "policy": true,
@@ -197,10 +195,10 @@ var (
 		"duplex": true, "auto-negotiation": true, "no-auto-negotiation": true,
 		"gigether-options": true, "ether-options": true,
 		"aggregated-ether-options": true, "link-speed": true,
-		"minimum-links": true, "lacp": true, "active": true, "passive": true,
+		"minimum-links": true, "active": true, "passive": true,
 		"fast": true, "slow": true, "force-up": true,
 		"interface-range": true, "member": true, "members": true,
-		"interface-mode": true, "trunk": true, "access": true,
+		"interface-mode": true, "trunk": true,
 		// System keywords
 		"scripts": true, "language": true, "synchronize": true,
 		"login-alarms": true, "login-tip": true, "permissions": true,
@@ -216,13 +214,12 @@ var (
 		"route-filter": true, "community-count": true, "as-path-group": true,
 		// Routing keywords
 		"rib-group": true, "rib": true, "static": true, "route": true,
-		"qualified-next-hop": true, "preference": true, "tag": true,
-		"no-readvertise": true, "retain": true, "no-retain": true,
-		"discard": true, "reject": true, "receive": true,
+		"qualified-next-hop": true, "no-readvertise": true,
+		"retain": true, "no-retain": true, "receive": true,
 		"aggregate": true, "generate": true, "martians": true,
 		"router-id": true, "autonomous-system": true, "confederation": true,
 		"instance-type": true, "interface-routes": true,
-		"area": true, "interface": true, "neighbor": true, "group": true,
+		"area": true, "neighbor": true, "group": true,
 		"type": true, "peer-as": true, "local-as": true, "import": true,
 		"export": true, "local-address": true, "authentication-key": true,
 		"authentication-type": true, "bfd-liveness-detection": true,
@@ -236,7 +233,7 @@ var (
 		// MPLS/RSVP keywords
 		"label-switched-path": true, "path": true, "primary": true,
 		"secondary": true, "standby": true, "bandwidth": true,
-		"priority": true, "hop-limit": true, "record": true, "cspf": true,
+		"priority": true, "record": true, "cspf": true,
 		"node-link-protection": true, "fast-reroute": true,
 		"detour": true, "admin-group": true, "include": true,
 		"include-any": true, "exclude": true, "optimize-timer": true,
@@ -244,18 +241,18 @@ var (
 		// Security keywords
 		"zone": true, "security-zone": true, "address-book": true,
 		"host-inbound-traffic": true, "system-services": true,
-		"policies": true, "policy": true, "match": true, "application": true,
+		"policies": true, "match": true, "application": true,
 		"source-zone": true, "destination-zone": true, "nat": true,
 		"source": true, "destination": true, "pool": true,
 		"rule-set": true, "rule": true,
 		"translation-type": true, "translated": true,
-		"screen": true, "ids-option": true, "icmp": true, "ip": true,
+		"screen": true, "ids-option": true, "ip": true,
 		"tcp-rst": true, "session-close": true, "alarm-threshold": true,
 		"flow": true, "tcp-session": true, "tcp-mss": true,
 		"allow-dns-reply": true, "allow-embedded-icmp": true,
 		// IKE/IPsec keywords
-		"ike": true, "gateway": true, "proposal": true, "ipsec": true,
-		"vpn": true, "tunnel": true, "establish-tunnels": true,
+		"gateway": true, "proposal": true,
+		"vpn": true, "establish-tunnels": true,
 		"immediately": true, "on-traffic": true, "responder-only": true,
 		"bind-interface": true, "ike-policy": true, "ipsec-policy": true,
 		"pre-shared-key": true, "ascii-text": true, "certificate": true,
@@ -267,10 +264,10 @@ var (
 		"targets": true, "community-name": true, "authorization": true,
 		"read-only": true, "read-write": true, "view": true,
 		"client-list": true, "interface-list": true,
-		"location": true, "contact": true, "community": true,
+		"location": true, "contact": true,
 		// Forwarding-options keywords
 		"storm-control-profiles": true, "storm-control": true,
-		"analyzer": true, "port-mirroring": true, "helpers": true,
+		"port-mirroring": true, "helpers": true,
 		// Firewall extended keywords
 		"ip-version": true, "ip-protocol": true, "ipv4": true, "ipv6": true,
 		"ip-destination-address": true, "ip-source-address": true,
@@ -290,13 +287,13 @@ var (
 
 		// Data Center / EVPN-VXLAN / Segment Routing keywords
 		// EVPN core
-		"vni": true, "vtep-source-interface": true, "extended-vni-list": true,
+		"vtep-source-interface": true, "extended-vni-list": true,
 		"encapsulation": true, "multicast-mode": true, "ingress-replication": true,
 		"route-distinguisher": true, "vrf-target": true,
 		"vrf-import": true, "vrf-export": true, "vrf-table-label": true,
 		"auto-export": true, "auto-rt": true,
 		// EVPN multihoming
-		"ethernet-segment": true, "esi": true, "all-active": true,
+		"ethernet-segment": true, "all-active": true,
 		"single-active": true, "designated-forwarder-election": true,
 		"df-election-type": true, "recovery-timer": true,
 		// EVPN/VXLAN specific
@@ -702,15 +699,11 @@ func (l *Lexer) scanBlockComment() Token {
 	startLine, startCol := l.line, l.col
 	start := l.pos
 
-	l.advance() // /
-	l.advance() // *
-
-	for l.pos < len(l.input)-1 {
-		if l.input[l.pos] == '*' && l.input[l.pos+1] == '/' {
-			l.advance() // *
-			l.advance() // /
-			break
-		}
+	end := len(l.input)
+	if i := strings.Index(l.input[start+2:], "*/"); i >= 0 {
+		end = start + 2 + i + 2
+	}
+	for l.pos < end {
 		l.advance()
 	}
 
@@ -1069,10 +1062,10 @@ func IsPrompt(input string) bool {
 	return promptPattern.MatchString(strings.TrimSpace(input))
 }
 
-// SetParseMode explicitly sets the parsing mode.
+// SetParseMode sets the parsing mode. ParseModeAuto leaves it to detection.
 func (l *Lexer) SetParseMode(mode ParseMode) {
 	l.parseMode = mode
-	l.detectedMode = true
+	l.detectedMode = mode != ParseModeAuto
 }
 
 // GetParseMode returns the current parse mode.

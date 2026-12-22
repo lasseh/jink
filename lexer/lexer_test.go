@@ -1457,3 +1457,40 @@ func TestPromptTrailingNewlineIsItsOwnToken(t *testing.T) {
 		t.Errorf("wildcard token = %q, want \"<x\"", prev.Value)
 	}
 }
+
+func TestKeywordTablesDoNotOverlap(t *testing.T) {
+	// classifyConfigWord uses the first table that has the word, so a second
+	// entry would never take effect.
+	seen := make(map[string]int)
+	for i, table := range []map[string]bool{commands, sections, protocols, actions, keywords} {
+		for word := range table {
+			if first, dup := seen[word]; dup {
+				t.Errorf("%q is in tables %d and %d", word, first, i)
+			}
+			seen[word] = i
+		}
+	}
+	for word := range valueKeywords {
+		if !keywords[word] {
+			t.Errorf("value keyword %q is not in keywords", word)
+		}
+	}
+}
+
+func TestUnclosedBlockComment(t *testing.T) {
+	for _, input := range []string{"/*", "/* a", "/* a *", "/*/"} {
+		tokens := New(input).Tokenize()
+		if len(tokens) != 1 || tokens[0].Type != TokenComment || tokens[0].Value != input {
+			t.Errorf("%q: got %v, want one comment", input, tokens)
+		}
+	}
+}
+
+func TestSetParseModeAutoDetects(t *testing.T) {
+	lex := New("inet.0: 5 destinations, flaps 3")
+	lex.SetParseMode(ParseModeAuto)
+	lex.Tokenize()
+	if got := lex.GetParseMode(); got != ParseModeShow {
+		t.Errorf("mode = %v, want show", got)
+	}
+}
