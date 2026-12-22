@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -20,6 +21,15 @@ import (
 
 // version is set via ldflags at build time (see Makefile).
 var version = "dev"
+
+// buildVersion returns version, or the module version that go install records.
+func buildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if version != "dev" || !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return version
+	}
+	return info.Main.Version
+}
 
 const usageHeader = `jink - ink your JunOS config
 
@@ -60,7 +70,7 @@ func main() {
 		forceHL     bool
 		showVersion bool
 		showHelp    bool
-		debug       bool
+		debugOutput bool
 	)
 
 	flag.StringVar(&themeName, "theme", "default", "Color theme")
@@ -74,8 +84,8 @@ func main() {
 	flag.BoolVar(&showVersion, "v", false, "Show version (shorthand)")
 	flag.BoolVar(&showHelp, "help", false, "Show help")
 	flag.BoolVar(&showHelp, "h", false, "Show help (shorthand)")
-	flag.BoolVar(&debug, "debug", false, "Enable debug output")
-	flag.BoolVar(&debug, "d", false, "Enable debug output (shorthand)")
+	flag.BoolVar(&debugOutput, "debug", false, "Enable debug output")
+	flag.BoolVar(&debugOutput, "d", false, "Enable debug output (shorthand)")
 
 	flag.Usage = func() {
 		fmt.Fprint(os.Stderr, usage())
@@ -89,7 +99,7 @@ func main() {
 	}
 
 	if showVersion {
-		fmt.Printf("jink version %s\n", version)
+		fmt.Printf("jink version %s\n", buildVersion())
 		os.Exit(0)
 	}
 
@@ -101,14 +111,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	if colorWhen != "auto" && colorWhen != "always" && colorWhen != "never" {
+		fmt.Fprintf(os.Stderr, "Error: unknown --color value %q (available: auto, always, never)\n", colorWhen)
+		os.Exit(1)
+	}
+
 	args := flag.Args()
 
 	// Enable debug mode
-	terminal.SetDebug(debug)
+	terminal.SetDebug(debugOutput)
 
 	// Decide whether to colorize: explicit flags win, otherwise auto-detect
 	// based on stdout being a terminal and the NO_COLOR convention.
-	_, noColorSet := os.LookupEnv("NO_COLOR")
+	noColorSet := os.Getenv("NO_COLOR") != "" // set but empty doesn't count
 	stdoutIsTTY := term.IsTerminal(int(os.Stdout.Fd()))
 	disabled := !resolveHighlight(colorWhen, noHighlight, stdoutIsTTY, noColorSet)
 
@@ -175,10 +190,8 @@ func exitCodeFor(err error) int {
 }
 
 func highlightStdin(theme *highlighter.Theme, disabled, force bool) error {
-	// Check if stdin is a terminal (no pipe)
-	stat, _ := os.Stdin.Stat()
-	if (stat.Mode() & os.ModeCharDevice) != 0 {
-		// Interactive mode - show help
+	// Nothing is piped in, so show help
+	if term.IsTerminal(int(os.Stdin.Fd())) {
 		fmt.Print(usage())
 		return nil
 	}

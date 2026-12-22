@@ -117,6 +117,22 @@ func TestCLINoHighlight(t *testing.T) {
 	}
 }
 
+func TestCLIUnknownColor(t *testing.T) {
+	cmd := jink("--color=bogus")
+	cmd.Stdin = strings.NewReader("set system")
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), `unknown --color value "bogus"`) {
+		t.Errorf("err = %v, output = %q, want an error about --color", err, output)
+	}
+}
+
+func TestCLIEmptyInput(t *testing.T) {
+	// An unset Stdin is /dev/null, a character device but not a terminal.
+	if output, err := jink().CombinedOutput(); err != nil || len(output) != 0 {
+		t.Errorf("err = %v, output = %q, want nothing", err, output)
+	}
+}
+
 // TestCLIForce tests that -f skips detection for piped input.
 func TestCLIForce(t *testing.T) {
 	for _, tt := range []struct {
@@ -347,7 +363,6 @@ func TestResolveHighlight(t *testing.T) {
 		{"always overrides NO_COLOR", "always", false, true, true, true},
 		{"never on tty", "never", false, true, false, false},
 		{"no-highlight beats always", "always", true, true, false, false},
-		{"unknown when treated as auto", "bogus", false, true, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -107,6 +107,16 @@ func TestWrapHighlightsOnTTY(t *testing.T) {
 	}
 }
 
+func TestNoColorOnTTY(t *testing.T) {
+	for value, colored := range map[string]bool{"": true, "1": false} {
+		setup := func(c *exec.Cmd) { c.Env = append(c.Env, "NO_COLOR="+value) }
+		output, _ := startOnTTY(t, setup, "echo", "set").wait()
+		if got := strings.Contains(output, "\033["); got != colored {
+			t.Errorf("NO_COLOR=%q: colored = %v, want %v", value, got, colored)
+		}
+	}
+}
+
 func TestWrapPropagatesExitCode(t *testing.T) {
 	if _, code := startOnTTY(t, nil, "sh", "-c", "exit 7").wait(); code != 7 {
 		t.Errorf("exit code %d, want 7", code)
