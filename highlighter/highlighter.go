@@ -1,3 +1,4 @@
+// Package highlighter colors JunOS configuration and show output with ANSI codes.
 package highlighter
 
 import (

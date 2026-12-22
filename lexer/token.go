@@ -3,6 +3,7 @@ package lexer
 // TokenType represents the type of a lexical token.
 type TokenType int
 
+// Token types.
 const (
 	TokenText       TokenType = iota
 	TokenCommand              // set, delete, edit, show, request
@@ -31,12 +32,14 @@ const (
 	TokenValue                // Values after keywords (host-name, description, etc.)
 
 	// Show output semantic tokens.
+
 	TokenStateGood    // up, Establ, Full, Master (green)
 	TokenStateBad     // down, Idle, Active, Connect (red)
 	TokenStateWarning // 2Way, ExStart, Exchange, Loading (yellow)
 	TokenStateNeutral // inactive, standby, backup (dim)
 
 	// Show output structural tokens.
+
 	TokenColumnHeader  // Table column headers
 	TokenStatusSymbol  // *, +, -, > (route markers)
 	TokenTimeDuration  // 1d 2:30:45, 1w2d, 0:05:10
@@ -46,6 +49,7 @@ const (
 	TokenTableName     // inet.0, inet6.0, mpls.0
 
 	// Prompt tokens.
+
 	TokenPromptUser     // username in prompt
 	TokenPromptAt       // @ separator
 	TokenPromptHostOper // hostname in operational mode
@@ -55,6 +59,7 @@ const (
 	TokenPromptEdit     // [edit ...] context indicator
 
 	// Diff tokens (show | compare output).
+
 	TokenDiffAdd     // + lines (added) - green
 	TokenDiffRemove  // - lines (removed) - red
 	TokenDiffContext // [edit ...] context headers - cyan/blue

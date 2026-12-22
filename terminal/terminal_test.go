@@ -9,6 +9,7 @@ import (
 	"testing/iotest"
 
 	"github.com/lasseh/jink/highlighter"
+	"github.com/lasseh/jink/lexer"
 )
 
 func TestSetDebug(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSetDebug(t *testing.T) {
 	}
 }
 
-func TestDebugConcurrency(t *testing.T) {
+func TestDebugConcurrency(_ *testing.T) {
 	// Test that SetDebug and IsDebug are safe for concurrent use
 	var wg sync.WaitGroup
 
@@ -72,7 +73,13 @@ func TestSetTheme(t *testing.T) {
 	term := New("echo", "test")
 	theme := highlighter.MonokaiTheme()
 	term.SetTheme(theme)
-	// No panic means success - theme is private
+
+	var output bytes.Buffer
+	term.processOutput(strings.NewReader("set"), &output)
+	want := theme.GetColor(lexer.TokenCommand) + "set" + highlighter.Reset
+	if output.String() != want {
+		t.Errorf("after SetTheme(Monokai): got %q, want %q", output.String(), want)
+	}
 }
 
 func TestSetEnabled(t *testing.T) {

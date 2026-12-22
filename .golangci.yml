@@ -23,6 +23,7 @@ linters:
     - wastedassign
   settings:
     revive:
+      enable-default-rules: true # a rules list alone turns the defaults off
       rules:
         - name: unexported-return
           disabled: true

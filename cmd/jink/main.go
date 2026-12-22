@@ -1,3 +1,4 @@
+// Jink highlights JunOS configuration and show output in the terminal.
 package main
 
 import (

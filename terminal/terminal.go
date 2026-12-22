@@ -1,3 +1,4 @@
+// Package terminal runs a command in a PTY and highlights its output.
 package terminal
 
 import (

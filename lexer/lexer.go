@@ -1,3 +1,4 @@
+// Package lexer splits JunOS configuration and show output into typed tokens.
 package lexer
 
 import (

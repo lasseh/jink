@@ -1,3 +1,4 @@
+// Jink-demo prints sample JunOS text in the built-in themes.
 package main
 
 import (

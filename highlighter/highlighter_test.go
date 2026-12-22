@@ -26,7 +26,11 @@ func TestNewWithTheme(t *testing.T) {
 func TestSetTheme(t *testing.T) {
 	h := New()
 	h.SetTheme(NordTheme())
-	// Just verify no panic - theme is private
+
+	want := NordTheme().GetColor(lexer.TokenCommand) + "set" + Reset
+	if got := h.HighlightForced("set"); got != want {
+		t.Errorf("after SetTheme(Nord): got %q, want %q", got, want)
+	}
 }
 
 func TestHighlightEmpty(t *testing.T) {
@@ -325,7 +329,7 @@ func TestThemeSetColor(t *testing.T) {
 	}
 }
 
-func TestThemeSetColorConcurrentWithHighlight(t *testing.T) {
+func TestThemeSetColorConcurrentWithHighlight(_ *testing.T) {
 	// Highlighter is documented as safe for concurrent use; recoloring its
 	// theme while another goroutine renders must not race on the color map.
 	theme := DefaultTheme()
