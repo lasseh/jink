@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
@@ -26,6 +27,7 @@ type ttyRun struct {
 	ptmx, tty *os.File
 	before    *term.State
 	output    bytes.Buffer
+	ready     chan struct{} // closed when the output contains "ready"
 	copied    chan struct{}
 }
 
@@ -45,7 +47,7 @@ func startOnTTY(t *testing.T, setup func(*exec.Cmd), args ...string) *ttyRun {
 		t.Fatal(err)
 	}
 
-	r := &ttyRun{t: t, cmd: jink(args...), ptmx: ptmx, tty: tty, before: before, copied: make(chan struct{})}
+	r := &ttyRun{t: t, cmd: jink(args...), ptmx: ptmx, tty: tty, before: before, ready: make(chan struct{}), copied: make(chan struct{})}
 	r.cmd.Stdin, r.cmd.Stdout, r.cmd.Stderr = tty, tty, tty
 	if setup != nil {
 		setup(r.cmd)
@@ -55,7 +57,18 @@ func startOnTTY(t *testing.T, setup func(*exec.Cmd), args ...string) *ttyRun {
 	}
 	go func() {
 		defer close(r.copied)
-		_, _ = io.Copy(&r.output, ptmx)
+		buf := make([]byte, 4096)
+		for ready := false; ; {
+			n, err := ptmx.Read(buf)
+			r.output.Write(buf[:n])
+			if !ready && bytes.Contains(r.output.Bytes(), []byte("ready")) {
+				ready = true
+				close(r.ready)
+			}
+			if err != nil {
+				return
+			}
+		}
 	}()
 	return r
 }
@@ -97,6 +110,44 @@ func TestWrapHighlightsOnTTY(t *testing.T) {
 func TestWrapPropagatesExitCode(t *testing.T) {
 	if _, code := startOnTTY(t, nil, "sh", "-c", "exit 7").wait(); code != 7 {
 		t.Errorf("exit code %d, want 7", code)
+	}
+}
+
+func TestWrapRestoresTerminalOnSignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			r := startOnTTY(t, nil, "sh", "-c", "echo ready; exec sleep 20")
+			<-r.ready
+			if err := r.cmd.Process.Signal(sig); err != nil {
+				t.Fatal(err)
+			}
+			if _, code := r.wait(); code != 128+int(sig) {
+				t.Errorf("exit code %d, want %d", code, 128+int(sig))
+			}
+		})
+	}
+}
+
+func TestWrapReportsSignalDeath(t *testing.T) {
+	if _, code := startOnTTY(t, nil, "sh", "-c", "kill -9 $$").wait(); code != 137 {
+		t.Errorf("exit code %d, want 137", code)
+	}
+}
+
+func TestWrapSetsSizeBeforeStart(t *testing.T) {
+	if output, _ := startOnTTY(t, nil, "-n", "stty", "size").wait(); output != "40 132\r\n" {
+		t.Errorf("stty size = %q, want 40 132", output)
+	}
+}
+
+func TestWrapDoesNotWaitForBackgroundProcess(t *testing.T) {
+	start := time.Now()
+	output, _ := startOnTTY(t, nil, "-n", "sh", "-c", `trap "" HUP; sleep 5 & seq 1 20000`).wait()
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Errorf("took %v, want no wait for the background process", elapsed)
+	}
+	if !strings.HasSuffix(output, "\n19999\r\n20000\r\n") {
+		t.Errorf("output was cut off, it ends with %q", output[max(0, len(output)-40):])
 	}
 }
 

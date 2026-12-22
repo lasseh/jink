@@ -8,10 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/lasseh/jink/highlighter"
@@ -42,7 +46,6 @@ func IsDebug() bool {
 // Terminal wraps a command in a PTY and applies syntax highlighting to its output.
 type Terminal struct {
 	cmd         *exec.Cmd
-	pty         *os.File
 	highlighter *highlighter.Highlighter
 	enabled     bool
 }
@@ -80,41 +83,17 @@ func (t *Terminal) Run() error {
 		t.cmd.Stderr = os.Stderr // redirected, so keep it apart from the output
 	}
 
-	// Start the command with a PTY
-	ptmx, err := pty.Start(t.cmd)
+	resized := make(chan os.Signal, 1)
+	signal.Notify(resized, syscall.SIGWINCH)
+	defer signal.Stop(resized)
+	killed := make(chan os.Signal, 1)
+	signal.Notify(killed, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(killed)
+
+	size, err := pty.GetsizeFull(os.Stdin)
 	if err != nil {
-		return fmt.Errorf("starting pty: %w", err)
+		return fmt.Errorf("reading terminal size: %w", err)
 	}
-	t.pty = ptmx
-	defer func() {
-		if err := ptmx.Close(); err != nil && IsDebug() {
-			fmt.Fprintf(os.Stderr, "[DEBUG] Error closing pty: %v\n", err)
-		}
-	}()
-
-	// Handle terminal resize with proper cleanup
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGWINCH)
-	sigDone := make(chan struct{})
-	go func() {
-		defer close(sigDone)
-		for range sigCh {
-			if err := pty.InheritSize(os.Stdin, ptmx); err != nil && IsDebug() {
-				fmt.Fprintf(os.Stderr, "[DEBUG] Error resizing pty: %v\n", err)
-			}
-		}
-	}()
-	// Cleanup signal handler when done
-	defer func() {
-		signal.Stop(sigCh)
-		close(sigCh)
-		<-sigDone // Wait for goroutine to exit
-	}()
-
-	// Trigger initial resize
-	sigCh <- syscall.SIGWINCH
-
-	// Put terminal into raw mode
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
 		return fmt.Errorf("setting raw mode: %w", err)
@@ -125,8 +104,15 @@ func (t *Terminal) Run() error {
 		}
 	}()
 
-	// Create channel for coordination
-	done := make(chan struct{})
+	ptmx, err := startPTY(t.cmd, size)
+	if err != nil {
+		return fmt.Errorf("starting pty: %w", err)
+	}
+	defer func() {
+		if err := ptmx.Close(); err != nil && IsDebug() {
+			fmt.Fprintf(os.Stderr, "[DEBUG] Error closing pty: %v\n", err)
+		}
+	}()
 
 	// Copy stdin to PTY
 	go func() {
@@ -136,17 +122,100 @@ func (t *Terminal) Run() error {
 	}()
 
 	// Copy PTY to stdout with highlighting
+	output := &ptyOutput{File: ptmx}
+	copied := make(chan struct{})
 	go func() {
-		t.processOutput(ptmx, os.Stdout)
-		close(done)
+		t.processOutput(output, os.Stdout)
+		close(copied)
 	}()
 
-	// Wait for command to finish
-	<-done
-	if err := t.cmd.Wait(); err != nil {
-		return fmt.Errorf("command finished: %w", err)
+	finished := make(chan error, 1)
+	go func() {
+		err := t.cmd.Wait()
+		output.drain()
+		<-copied
+		finished <- err
+	}()
+
+	for {
+		select {
+		case <-resized:
+			if err := pty.InheritSize(os.Stdin, ptmx); err != nil && IsDebug() {
+				fmt.Fprintf(os.Stderr, "[DEBUG] Error resizing pty: %v\n", err)
+			}
+		case sig := <-killed:
+			// Closing the PTY hangs up the command.
+			return SignalError{sig.(syscall.Signal)}
+		case err := <-finished:
+			if err != nil {
+				return fmt.Errorf("command finished: %w", err)
+			}
+			return nil
+		}
 	}
-	return nil
+}
+
+// SignalError reports that Run stopped because this process got a signal.
+type SignalError struct {
+	Signal syscall.Signal
+}
+
+func (e SignalError) Error() string {
+	return "stopped by signal: " + e.Signal.String()
+}
+
+// drainTimeout is how long the PTY has to stay quiet, once the command has
+// exited, to count as finished.
+const drainTimeout = 100 * time.Millisecond
+
+// ptyOutput reads a command's output from its PTY. On Linux the PTY stays open
+// until every process using it is gone, so a background process would keep Run
+// waiting. After drain, a quiet PTY ends the output too.
+type ptyOutput struct {
+	*os.File
+	draining atomic.Bool
+}
+
+func (o *ptyOutput) Read(p []byte) (int, error) {
+	for {
+		draining := o.draining.Load()
+		if draining {
+			_ = o.SetReadDeadline(time.Now().Add(drainTimeout))
+		}
+		n, err := o.File.Read(p)
+		if draining || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+	}
+}
+
+// drain is called when the command has exited. The deadline also wakes a Read
+// that is already waiting. macOS supports no deadline here and needs none: it
+// closes the PTY when the command exits.
+func (o *ptyOutput) drain() {
+	o.draining.Store(true)
+	_ = o.SetReadDeadline(time.Now().Add(drainTimeout))
+}
+
+// startPTY starts cmd on a new PTY of the given size.
+func startPTY(cmd *exec.Cmd, size *pty.Winsize) (*os.File, error) {
+	ptmx, err := pty.StartWithSize(cmd, size)
+	if err != nil || runtime.GOOS != "linux" {
+		return ptmx, err
+	}
+
+	// The pty package leaves the file in blocking mode, where read deadlines
+	// don't work. A non-blocking duplicate supports them.
+	defer func() { _ = ptmx.Close() }()
+	fd, err := unix.FcntlInt(ptmx.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.SetNonblock(fd, true); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), ptmx.Name()), nil
 }
 
 // runDirect runs the command on this process's own streams, so piped and

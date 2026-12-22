@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"golang.org/x/term"
 
@@ -124,8 +125,10 @@ func main() {
 	if err := runWithTerminal(args, theme, disabled); err != nil {
 		// A non-zero exit from the wrapped command is its own outcome, not a
 		// jink error: propagate the code silently. Report anything else.
+		// A signal to jink itself is no error either.
 		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
+		var sigErr terminal.SignalError
+		if !errors.As(err, &exitErr) && !errors.As(err, &sigErr) {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		}
 		os.Exit(exitCodeFor(err))
@@ -151,15 +154,22 @@ func resolveHighlight(when string, noHighlight, stdoutIsTTY, noColorSet bool) bo
 }
 
 // exitCodeFor maps a runWithTerminal error to a process exit code: the wrapped
-// command's own code when it ran and exited non-zero, 1 for any other failure,
-// 0 for nil.
+// command's own code when it ran and exited non-zero, 128+n when signal n ended
+// the command or jink, as in a shell, 1 for any other failure, 0 for nil.
 func exitCodeFor(err error) int {
 	if err == nil {
 		return 0
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
+		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return 128 + int(status.Signal())
+		}
 		return exitErr.ExitCode()
+	}
+	var sigErr terminal.SignalError
+	if errors.As(err, &sigErr) {
+		return 128 + int(sigErr.Signal)
 	}
 	return 1
 }
@@ -204,10 +214,6 @@ func highlightStdin(theme *highlighter.Theme, disabled, force bool) error {
 }
 
 func runWithTerminal(args []string, theme *highlighter.Theme, disabled bool) error {
-	if len(args) == 0 {
-		return fmt.Errorf("no command specified")
-	}
-
 	t := terminal.New(args[0], args[1:]...)
 	t.SetTheme(theme)
 	t.SetEnabled(!disabled)
