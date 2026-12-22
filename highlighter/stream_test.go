@@ -297,6 +297,51 @@ func TestStreamCommentAcrossLines(t *testing.T) {
 	}
 }
 
+func TestStreamModeFollowsTypedCommand(t *testing.T) {
+	theme := DefaultTheme()
+	good := theme.GetColor(lexer.TokenStateGood) + "up"
+	bad := theme.GetColor(lexer.TokenStateBad) + "down"
+	command := theme.GetColor(lexer.TokenCommand) + "up"
+	const output = "  State up set 1; link down {\r\n"
+
+	tests := []struct {
+		name  string
+		typed string
+		want  string
+	}{
+		{"show command", "user@r1> show interfaces\r\n", good},
+		{"abbreviated", "user@r1> sh int\r\n", good},
+		{"run in configuration mode", "[edit]\r\nuser@r1# run show interfaces\r\n", good},
+		{"backspace", "user@r1> set\b \b\b \b\b \bshow route\r\n", good},
+		{"redrawn line", "user@r1> sh\ruser@r1> show route\r\n", good},
+		{"show configuration", "user@r1> show configuration\r\n", command},
+		{"show in configuration mode", "user@r1# show interfaces\r\n", command},
+		{"other command", "user@r1> request support\r\n", command},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, size := range []int{1, len(tt.typed)} {
+				got := runStream(t, append(chunk(tt.typed, size), output))
+				if !strings.Contains(got, tt.want) {
+					t.Errorf("chunk size %d: output is missing %q: %q", size, tt.want, got)
+				}
+				if tt.want == good && !strings.Contains(got, bad) {
+					t.Errorf("chunk size %d: down is not colored as bad: %q", size, got)
+				}
+			}
+		})
+	}
+}
+
+func TestDetectingStreamKeepsModeOfUndetectedHeader(t *testing.T) {
+	var out bytes.Buffer
+	h := New()
+	writeAll(t, h.NewDetectingStream(&out), []string{"Name   State   Flags\n", "ge-0/0/0 up\n"})
+	if want := h.theme.GetColor(lexer.TokenStateGood) + "up"; !strings.Contains(out.String(), want) {
+		t.Errorf("row lost the header's show mode: %q", out.String())
+	}
+}
+
 // failingWriter fails every write.
 type failingWriter struct{}
 

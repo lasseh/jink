@@ -1494,3 +1494,31 @@ func TestSetParseModeAutoDetects(t *testing.T) {
 		t.Errorf("mode = %v, want show", got)
 	}
 }
+
+func TestCommandMode(t *testing.T) {
+	tests := map[string]ParseMode{
+		"user@r1> show interfaces terse":            ParseModeShow,
+		"user@r1> show int":                         ParseModeShow,
+		"user@r1> sh route | match 10":              ParseModeShow,
+		"{master:0}user@r1> show version":           ParseModeShow,
+		"user@r1> show connections":                 ParseModeShow,
+		"user@r1> show configuration system":        ParseModeConfig,
+		"user@r1> show conf | display set":          ParseModeConfig,
+		"user@r1# run show ospf neighbor":           ParseModeShow,
+		"user@r1# run show configuration":           ParseModeConfig,
+		"user@r1# show interfaces":                  ParseModeAuto,
+		"user@r1# show | compare":                   ParseModeAuto,
+		"user@r1> show":                             ParseModeAuto,
+		"user@r1> s int":                            ParseModeAuto,
+		"user@r1> showroute x":                      ParseModeAuto,
+		"user@r1> ":                                 ParseModeAuto,
+		"user@r1# ":                                 ParseModeAuto,
+		"show interfaces":                           ParseModeAuto,
+		"mail user@example.com about show versions": ParseModeAuto,
+	}
+	for line, want := range tests {
+		if got := CommandMode(line); got != want {
+			t.Errorf("CommandMode(%q) = %v, want %v", line, got, want)
+		}
+	}
+}

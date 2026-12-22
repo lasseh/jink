@@ -26,7 +26,7 @@ const (
 // output. It owns the boundaries a chunk can fall on: escape sequences are kept
 // whole, text is lexed knowing what came earlier on its line, and the parse mode
 // carries from line to line, so a row of a show table is lexed as part of the
-// table.
+// table. A show command typed at a prompt sets the mode for all of its output.
 //
 // Text is written as soon as it arrives, because an interactive session needs
 // every keystroke echoed. A word split across writes therefore gets its color
@@ -43,6 +43,7 @@ type Stream struct {
 	inString     bool            // inside a string sequence too long to hold
 	line         []byte          // text already written on the current line
 	mode         lexer.ParseMode // mode carried over from earlier lines
+	commanded    bool            // mode comes from a typed command, not from detection
 	inComment    bool            // the line started inside a /* */ comment
 	commentOpen  bool            // the line so far ends inside a /* */ comment
 }
@@ -151,6 +152,9 @@ func (s *Stream) writeText(out *bytes.Buffer, text string) {
 		s.writeRun(out, text[:i])
 		out.WriteByte(text[i])
 		if text[i] != '\b' {
+			if mode := lexer.CommandMode(string(s.line)); mode != lexer.ParseModeAuto {
+				s.mode, s.commanded = mode, true
+			}
 			s.endLine()
 		} else if len(s.line) > 0 {
 			_, size := utf8.DecodeLastRune(s.line)
@@ -168,20 +172,23 @@ func (s *Stream) writeRun(out *bytes.Buffer, run string) {
 	}
 
 	line := string(s.line) + run
+
+	// A prompt ends the previous command's output, so its mode ends here too.
+	// Before detection the mode still counts: a table header can set it without
+	// looking like JunOS itself.
+	if lexer.IsPrompt(line) {
+		s.mode, s.commanded = lexer.ParseModeAuto, false
+		s.inComment = false
+	} else if mode := lexer.DetectMode(line); mode != lexer.ParseModeAuto && !s.commanded {
+		s.mode = mode
+	}
+
 	if s.requireJunOS && !lexer.IsJunOS(line) {
 		out.WriteString(run)
 		s.remember(run)
 		return
 	}
 	s.requireJunOS = false
-
-	// A prompt ends the previous command's output, so its mode ends here too.
-	if lexer.IsPrompt(line) {
-		s.mode = lexer.ParseModeAuto
-		s.inComment = false
-	} else if mode := lexer.DetectMode(line); mode != lexer.ParseModeAuto {
-		s.mode = mode
-	}
 
 	skip := len(s.line)
 	if s.inComment {
