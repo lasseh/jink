@@ -41,7 +41,8 @@ func (h *Highlighter) SetTheme(theme *Theme) {
 
 // Highlight applies syntax highlighting to the input text.
 // Returns input unchanged if it is empty or doesn't look like JunOS
-// config/output (uses heuristic detection).
+// config/output (uses heuristic detection). Otherwise the escape codes already
+// in the input are removed; HighlightForced and Stream keep them.
 func (h *Highlighter) Highlight(input string) string {
 	if input == "" {
 		return input
