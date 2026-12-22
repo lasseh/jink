@@ -1,4 +1,4 @@
-.PHONY: all build build-linux rebuild install clean test vet fmt lint bench check hooks deps release release-snapshot demo demo-set demo-all help
+.PHONY: all build build-linux rebuild install clean test coverage vet fmt lint bench check hooks deps release release-snapshot demo demo-set demo-all help
 
 # Project info
 BINARY     := jink
@@ -7,45 +7,34 @@ BUILD_DIR  := build
 VERSION    ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS    := -ldflags "-X main.version=$(VERSION)"
 
-# Source files for dependency tracking
-SRC := $(shell find . -name '*.go' -not -path './vendor/*')
-
 # Default target
 all: help
 
-# Build binaries - rebuilds when ANY .go file changes
-build: $(BUILD_DIR)/$(BINARY) $(BUILD_DIR)/$(DEMO)
+# Build binaries. The Go build cache decides what needs rebuilding.
+build:
+	@mkdir -p $(BUILD_DIR)
+	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) ./cmd/jink
+	go build -o $(BUILD_DIR)/$(DEMO) ./cmd/jink-demo
 
 # Cross-compile for linux/amd64
-build-linux: $(SRC)
+build-linux:
 	@mkdir -p $(BUILD_DIR)
 	GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY)-linux-amd64 ./cmd/jink
 
 # Force rebuild
 rebuild: clean build
 
-$(BUILD_DIR)/$(BINARY): $(SRC)
-	@mkdir -p $(BUILD_DIR)
-	go build $(LDFLAGS) -o $@ ./cmd/jink
-
-$(BUILD_DIR)/$(DEMO): $(SRC)
-	@mkdir -p $(BUILD_DIR)
-	go build -o $@ ./cmd/jink-demo
-
-# Install to GOPATH/bin or GOBIN
-install: build
-	@GOBIN=$${GOBIN:-$$(go env GOPATH)/bin}; \
-	cp $(BUILD_DIR)/$(BINARY) "$$GOBIN/"; \
-	echo "Installed $(BINARY) to $$GOBIN"
+# Install to GOBIN or GOPATH/bin
+install:
+	go install $(LDFLAGS) ./cmd/jink
 
 # Remove build artifacts
 clean:
 	rm -rf $(BUILD_DIR)
-	go clean -cache -testcache
 
 # Run tests
 test:
-	go test -v ./...
+	go test -race -v ./...
 
 # Run tests with coverage
 coverage:
@@ -61,9 +50,9 @@ vet:
 fmt:
 	go fmt ./...
 
-# Lint (requires: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)
+# Lint (requires: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest)
 lint:
-	@which golangci-lint > /dev/null || (echo "Install: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest" && exit 1)
+	@which golangci-lint > /dev/null || (echo "Install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest" && exit 1)
 	golangci-lint run
 
 # Run benchmarks (hot-path lexer/highlighter)
@@ -94,14 +83,14 @@ release-snapshot:
 	goreleaser release --snapshot --clean
 
 # Demo targets
-demo: $(BUILD_DIR)/$(DEMO)
-	@./$(BUILD_DIR)/$(DEMO)
+demo:
+	@go run ./cmd/jink-demo
 
-demo-set: $(BUILD_DIR)/$(DEMO)
-	@./$(BUILD_DIR)/$(DEMO) -set
+demo-set:
+	@go run ./cmd/jink-demo -set
 
-demo-all: $(BUILD_DIR)/$(DEMO)
-	@./$(BUILD_DIR)/$(DEMO) -all
+demo-all:
+	@go run ./cmd/jink-demo -all
 
 # Show help
 help:
