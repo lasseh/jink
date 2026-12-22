@@ -2,6 +2,8 @@ package highlighter
 
 import (
 	"bytes"
+	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,6 +23,8 @@ var streamFixtures = map[string]string{
 	"colored input":   "\x1b[1m\x1b[32muser@r>\x1b[0m show\r\n",
 	"cursor moves":    "abc \x1b[10D set \x1b[2Cxyz\n",
 	"stray escape":    "abc \x1b",
+	"private mode":    "\x1b[?25lset system\x1b[?25h\r\n",
+	"reverse video":   "\x1b[7mset system\x1b[27m up\r\n",
 	"no newline":      "user@r> ",
 }
 
@@ -38,7 +42,13 @@ func chunk(data string, size int) []string {
 func runStream(t *testing.T, pieces []string) string {
 	t.Helper()
 	var out bytes.Buffer
-	s := New().NewStream(&out)
+	writeAll(t, New().NewStream(&out), pieces)
+	return out.String()
+}
+
+// writeAll writes pieces to s one at a time and flushes it.
+func writeAll(t *testing.T, s *Stream, pieces []string) {
+	t.Helper()
 	for _, piece := range pieces {
 		if _, err := s.Write([]byte(piece)); err != nil {
 			t.Fatal(err)
@@ -47,37 +57,30 @@ func runStream(t *testing.T, pieces []string) string {
 	if err := s.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	return out.String()
 }
 
-// escapesOf returns the escape sequences in input, in order.
-func escapesOf(input string) []string {
-	var escapes []string
-	for _, seg := range extractSegments(input) {
-		if seg.isEscape {
-			escapes = append(escapes, seg.text)
-		}
-	}
-	return escapes
-}
+// marker stands in for every color in assertPreserved, so a color added by the
+// Stream can't be confused with one in the input.
+const marker = "\x01"
 
-// assertPreserved checks that output has the visible text of input, and every
-// input escape intact and in order.
-func assertPreserved(t *testing.T, input, output string) {
+var markedToken = regexp.MustCompile(marker + "([^" + marker + "\x1b]*)\x1b\\[0m")
+
+// assertPreserved streams pieces and checks that the output is input with colors
+// around some of its text, and nothing else.
+func assertPreserved(t *testing.T, input string, pieces []string) {
 	t.Helper()
-	if StripANSI(output) != StripANSI(input) {
-		t.Fatalf("visible text changed:\n  input:  %q\n  output: %q", input, output)
+	theme := DefaultTheme()
+	for tokenType := lexer.TokenText; tokenType <= lexer.TokenDiffContext; tokenType++ {
+		if theme.GetColor(tokenType) != "" {
+			theme.SetColor(tokenType, marker)
+		}
 	}
-	got := escapesOf(output)
-	for _, want := range escapesOf(input) {
-		found := false
-		for len(got) > 0 && !found {
-			found = got[0] == want
-			got = got[1:]
-		}
-		if !found {
-			t.Fatalf("escape %q lost or out of order:\n  input:  %q\n  output: %q", want, input, output)
-		}
+	var out bytes.Buffer
+	s := NewWithTheme(theme).NewStream(&out)
+	writeAll(t, s, pieces)
+
+	if got := markedToken.ReplaceAllString(out.String(), "$1"); got != input {
+		t.Fatalf("input not preserved:\n  input:  %q\n  output: %q", input, out.String())
 	}
 }
 
@@ -85,7 +88,7 @@ func TestStreamPreservesBytesAcrossChunkings(t *testing.T) {
 	for name, input := range streamFixtures {
 		t.Run(name, func(t *testing.T) {
 			for size := 1; size <= len(input); size++ {
-				assertPreserved(t, input, runStream(t, chunk(input, size)))
+				assertPreserved(t, input, chunk(input, size))
 			}
 		})
 	}
@@ -191,7 +194,7 @@ func TestStreamEscapeAcrossHoldLimitRead(t *testing.T) {
 	for _, esc := range escapes {
 		for offset := 1; offset < len(esc); offset++ {
 			input := strings.Repeat("x", escapeHoldLimit+1-offset) + esc + "set system"
-			assertPreserved(t, input, runStream(t, []string{input}))
+			assertPreserved(t, input, []string{input})
 		}
 	}
 }
@@ -242,6 +245,18 @@ func TestStreamFlushWritesHeldBytes(t *testing.T) {
 	}
 	if out.String() != "\x1b[1" {
 		t.Errorf("Flush wrote %q", out.String())
+	}
+}
+
+// failingWriter fails every write.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestStreamReportsWriteErrors(t *testing.T) {
+	s := New().NewStream(failingWriter{})
+	if _, err := s.Write([]byte("set system")); err == nil {
+		t.Error("Write hid the writer's error")
 	}
 }
 

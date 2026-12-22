@@ -10,11 +10,30 @@ import (
 	"testing"
 
 	"github.com/lasseh/jink/highlighter"
+	"github.com/lasseh/jink/lexer"
 )
+
+// TestMain lets the test binary act as jink, so the tests see its real exit code
+// and can run it on a PTY.
+func TestMain(m *testing.M) {
+	if os.Getenv("JINK_TEST_MAIN") != "" {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// jink returns a command that runs jink with args.
+func jink(args ...string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], args...)
+	// Under -race every process sleeps a second at exit unless told not to.
+	cmd.Env = append(os.Environ(), "JINK_TEST_MAIN=1", "GORACE=atexit_sleep_ms=0")
+	return cmd
+}
 
 // TestCLIHelp tests that --help returns usage information.
 func TestCLIHelp(t *testing.T) {
-	cmd := exec.Command("go", "run", ".", "--help")
+	cmd := jink("--help")
 	output, _ := cmd.CombinedOutput()
 
 	outStr := string(output)
@@ -31,7 +50,7 @@ func TestCLIHelp(t *testing.T) {
 
 // TestCLIVersion tests that --version returns version information.
 func TestCLIVersion(t *testing.T) {
-	cmd := exec.Command("go", "run", ".", "--version")
+	cmd := jink("--version")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("version command failed: %v", err)
@@ -49,7 +68,7 @@ func TestCLIPipedInput(t *testing.T) {
 
 	// Tests run with stdout as a pipe, so request color explicitly (auto would
 	// correctly suppress it).
-	cmd := exec.Command("go", "run", ".", "--color=always")
+	cmd := jink("--color=always")
 	cmd.Stdin = strings.NewReader(input)
 
 	output, err := cmd.CombinedOutput()
@@ -77,7 +96,7 @@ func TestCLIPipedInput(t *testing.T) {
 func TestCLINoHighlight(t *testing.T) {
 	input := "set interfaces ge-0/0/0 unit 0 family inet address 192.168.1.1/24"
 
-	cmd := exec.Command("go", "run", ".", "--no-highlight")
+	cmd := jink("--no-highlight")
 	cmd.Stdin = strings.NewReader(input)
 
 	output, err := cmd.CombinedOutput()
@@ -98,9 +117,30 @@ func TestCLINoHighlight(t *testing.T) {
 	}
 }
 
+// TestCLIForce tests that -f skips detection for piped input.
+func TestCLIForce(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"--color=always"}, false},
+		{[]string{"--color=always", "-f"}, true},
+	} {
+		cmd := jink(tt.args...)
+		cmd.Stdin = strings.NewReader("plain text\n")
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(output), "\033["); got != tt.want {
+			t.Errorf("jink %v: colored = %v, want %v", tt.args, got, tt.want)
+		}
+	}
+}
+
 // TestCLIUnknownTheme tests that a mistyped theme fails and names the options.
 func TestCLIUnknownTheme(t *testing.T) {
-	cmd := exec.Command("go", "run", ".", "-t", "tokyonigth")
+	cmd := jink("-t", "tokyonigth")
 	cmd.Stdin = strings.NewReader("set system\n")
 	output, err := cmd.CombinedOutput()
 	if err == nil {
@@ -130,7 +170,7 @@ func TestCLIThemeOption(t *testing.T) {
 
 	for _, theme := range themes {
 		t.Run(theme, func(t *testing.T) {
-			cmd := exec.Command("go", "run", ".", "-t", theme, "--color=always")
+			cmd := jink("-t", theme, "--color=always")
 			cmd.Stdin = strings.NewReader(input)
 
 			output, err := cmd.CombinedOutput()
@@ -138,10 +178,9 @@ func TestCLIThemeOption(t *testing.T) {
 				t.Fatalf("theme %s failed: %v", theme, err)
 			}
 
-			outStr := string(output)
-			// All themes should produce highlighted output
-			if !strings.Contains(outStr, "\033[") {
-				t.Errorf("theme %s should produce ANSI output", theme)
+			want := highlighter.ThemeByName(theme).GetColor(lexer.TokenCommand) + "set"
+			if !strings.HasPrefix(string(output), want) {
+				t.Errorf("theme %s: got %q, want it to start with %q", theme, output, want)
 			}
 		})
 	}
@@ -150,14 +189,14 @@ func TestCLIThemeOption(t *testing.T) {
 // TestCLIShortFlags tests short flag versions.
 func TestCLIShortFlags(t *testing.T) {
 	// Test -h (help)
-	cmd := exec.Command("go", "run", ".", "-h")
+	cmd := jink("-h")
 	output, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(output), "USAGE") {
 		t.Error("-h should show help")
 	}
 
 	// Test -v (version)
-	cmd = exec.Command("go", "run", ".", "-v")
+	cmd = jink("-v")
 	output, _ = cmd.CombinedOutput()
 	if !strings.Contains(string(output), "version") {
 		t.Error("-v should show version")
@@ -165,7 +204,7 @@ func TestCLIShortFlags(t *testing.T) {
 
 	// Test -n (no-highlight)
 	input := "set system host-name router"
-	cmd = exec.Command("go", "run", ".", "-n")
+	cmd = jink("-n")
 	cmd.Stdin = strings.NewReader(input)
 	output, _ = cmd.CombinedOutput()
 	if strings.Contains(string(output), "\033[") {
@@ -181,7 +220,7 @@ set protocols ospf area 0.0.0.0 interface ge-0/0/0.0`
 
 	// Tests run with stdout as a pipe, so request color explicitly (auto would
 	// correctly suppress it).
-	cmd := exec.Command("go", "run", ".", "--color=always")
+	cmd := jink("--color=always")
 	cmd.Stdin = strings.NewReader(input)
 
 	output, err := cmd.CombinedOutput()
@@ -219,7 +258,7 @@ func TestCLIHierarchicalConfig(t *testing.T) {
 
 	// Tests run with stdout as a pipe, so request color explicitly (auto would
 	// correctly suppress it).
-	cmd := exec.Command("go", "run", ".", "--color=always")
+	cmd := jink("--color=always")
 	cmd.Stdin = strings.NewReader(input)
 
 	output, err := cmd.CombinedOutput()
@@ -281,7 +320,7 @@ func TestCLIBinaryBuilds(t *testing.T) {
 // TestColorAutoSuppressedWhenPiped pins the #1 fix: with stdout as a pipe and
 // no --color override, auto mode must not emit ANSI escape codes.
 func TestColorAutoSuppressedWhenPiped(t *testing.T) {
-	cmd := exec.Command("go", "run", ".")
+	cmd := jink()
 	cmd.Stdin = strings.NewReader("set system host-name r1;")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

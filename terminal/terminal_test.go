@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -189,39 +190,21 @@ func TestProcessOutputWithHighlighting(t *testing.T) {
 	}
 }
 
-// mockReader allows testing error handling in processOutput.
-type mockReader struct {
-	data    []byte
-	pos     int
-	errAt   int
-	errOnce error
-}
-
-func (m *mockReader) Read(p []byte) (n int, err error) {
-	if m.pos >= len(m.data) {
-		return 0, io.EOF
-	}
-	if m.errAt >= 0 && m.pos >= m.errAt && m.errOnce != nil {
-		err := m.errOnce
-		m.errOnce = nil
-		return 0, err
-	}
-	n = copy(p, m.data[m.pos:])
-	m.pos += n
-	return n, nil
-}
-
-func TestProcessOutputHandlesErrors(t *testing.T) {
+func TestProcessOutputKeepsTextBeforeAnError(t *testing.T) {
+	// A Linux PTY ends with an error, EIO, not EOF.
 	term := New("echo", "test")
 	term.SetEnabled(false)
+	eio := errors.New("input/output error")
 
-	// Test that processOutput handles EOF gracefully
-	reader := &mockReader{data: []byte("test\n"), errAt: -1}
 	var output bytes.Buffer
-
-	term.processOutput(reader, &output)
-
+	term.processOutput(io.MultiReader(strings.NewReader("test\n"), iotest.ErrReader(eio)), &output)
 	if output.String() != "test\n" {
-		t.Errorf("expected 'test\\n', got %q", output.String())
+		t.Errorf("got %q, want %q", output.String(), "test\n")
+	}
+
+	output.Reset()
+	term.processOutput(iotest.DataErrReader(strings.NewReader("test\n")), &output)
+	if output.String() != "test\n" {
+		t.Errorf("text returned along with the error: got %q, want %q", output.String(), "test\n")
 	}
 }

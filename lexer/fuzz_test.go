@@ -8,7 +8,7 @@ import (
 // FuzzTokenize feeds arbitrary input through the lexer in every parse mode and
 // asserts it never panics or hangs, and that emitted tokens carry sane columns.
 // The lexer parses untrusted data (router output, piped files), so robustness
-// against malformed bytes matters. It runs only under the -fuzz flag, e.g.
+// against malformed bytes matters. Fuzz with
 // "go test -run '^$' -fuzz FuzzTokenize ./lexer/".
 func FuzzTokenize(f *testing.F) {
 	seeds := []string{

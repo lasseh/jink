@@ -234,76 +234,6 @@ func TestDefaultTheme(t *testing.T) {
 	}
 }
 
-func TestSolarizedTheme(t *testing.T) {
-	theme := SolarizedDarkTheme()
-	if theme == nil {
-		t.Fatal("SolarizedDarkTheme() returned nil")
-	}
-
-	// Spot check a few colors
-	if theme.GetColor(lexer.TokenCommand) == "" {
-		t.Error("should have command color")
-	}
-}
-
-func TestMonokaiTheme(t *testing.T) {
-	theme := MonokaiTheme()
-	if theme == nil {
-		t.Fatal("MonokaiTheme() returned nil")
-	}
-
-	if theme.GetColor(lexer.TokenSection) == "" {
-		t.Error("should have section color")
-	}
-}
-
-func TestNordTheme(t *testing.T) {
-	theme := NordTheme()
-	if theme == nil {
-		t.Fatal("NordTheme() returned nil")
-	}
-
-	if theme.GetColor(lexer.TokenInterface) == "" {
-		t.Error("should have interface color")
-	}
-}
-
-func TestTokyoNightTheme(t *testing.T) {
-	theme := TokyoNightTheme()
-	if theme == nil {
-		t.Fatal("TokyoNightTheme() returned nil")
-	}
-
-	// Check that important token types have colors
-	tokenTypes := []lexer.TokenType{
-		lexer.TokenCommand,
-		lexer.TokenSection,
-		lexer.TokenProtocol,
-		lexer.TokenAction,
-		lexer.TokenInterface,
-		lexer.TokenIPv4,
-		lexer.TokenString,
-	}
-
-	for _, tt := range tokenTypes {
-		color := theme.GetColor(tt)
-		if color == "" {
-			t.Errorf("TokyoNightTheme should have color for %v", tt)
-		}
-	}
-}
-
-func TestVibrantTheme(t *testing.T) {
-	theme := VibrantTheme()
-	if theme == nil {
-		t.Fatal("VibrantTheme() returned nil")
-	}
-
-	if theme.GetColor(lexer.TokenCommand) == "" {
-		t.Error("should have command color")
-	}
-}
-
 func TestDefaultThemeIsTokyoNight(t *testing.T) {
 	// Verify DefaultTheme returns the same colors as TokyoNightTheme
 	defaultTheme := DefaultTheme()
@@ -424,21 +354,73 @@ func TestThemesMatchThemeNames(t *testing.T) {
 	}
 }
 
-func TestThemeByNameAliases(t *testing.T) {
-	// Alias names accepted by the CLI must resolve, not fall back to default.
-	aliases := []string{"tokyo-night", "tokyo", "catppuccin-mocha", "mocha", "gruvbox-dark", "one-dark"}
-	for _, name := range aliases {
-		if ThemeByName(name).GetColor(lexer.TokenCommand) == "" {
-			t.Errorf("ThemeByName(%q) alias did not resolve to a usable theme", name)
+func TestThemeAliases(t *testing.T) {
+	aliases := map[string]string{
+		"default":          "tokyonight",
+		"tokyo-night":      "tokyonight",
+		"tokyo":            "tokyonight",
+		"catppuccin-mocha": "catppuccin",
+		"mocha":            "catppuccin",
+		"gruvbox-dark":     "gruvbox",
+		"one-dark":         "onedark",
+	}
+	for alias, name := range aliases {
+		theme, ok := LookupTheme(alias)
+		if !ok {
+			t.Errorf("LookupTheme(%q) not found", alias)
+			continue
+		}
+		if themeColors(theme) != themeColors(ThemeByName(name)) {
+			t.Errorf("alias %q is not the theme %q", alias, name)
 		}
 	}
 }
 
-func TestThemeByNameUnknownFallsBackToDefault(t *testing.T) {
-	got := ThemeByName("does-not-exist")
-	want := DefaultTheme()
-	if got.GetColor(lexer.TokenCommand) != want.GetColor(lexer.TokenCommand) {
-		t.Error("unknown theme name should fall back to DefaultTheme")
+// themeColors returns every color of a theme, for comparing themes.
+func themeColors(theme *Theme) string {
+	var b strings.Builder
+	for tokenType := lexer.TokenText; tokenType <= lexer.TokenDiffContext; tokenType++ {
+		b.WriteString(theme.GetColor(tokenType) + "|")
+	}
+	return b.String()
+}
+
+func TestBuiltInThemes(t *testing.T) {
+	seen := make(map[string]string)
+	for _, name := range ThemeNames() {
+		theme := ThemeByName(name)
+		for tokenType := lexer.TokenText + 1; tokenType <= lexer.TokenDiffContext; tokenType++ {
+			if theme.GetColor(tokenType) == "" {
+				t.Errorf("%s has no color for %v", name, tokenType)
+			}
+		}
+
+		colors := themeColors(theme)
+		if other, dup := seen[colors]; dup {
+			t.Errorf("%s has the same colors as %s", name, other)
+		}
+		seen[colors] = name
+
+		good, bad, warning := theme.GetColor(lexer.TokenStateGood), theme.GetColor(lexer.TokenStateBad), theme.GetColor(lexer.TokenStateWarning)
+		if good == bad || bad == warning || good == warning {
+			t.Errorf("%s doesn't tell the good, bad and warning states apart", name)
+		}
+	}
+}
+
+func TestBuildThemeStates(t *testing.T) {
+	theme := buildTheme(&palette{StateGood: "good", StateBad: "bad", StateWarning: "warning"})
+	want := map[lexer.TokenType]string{
+		lexer.TokenStateGood:    "good",
+		lexer.TokenStateBad:     "bad",
+		lexer.TokenStateWarning: "warning",
+		lexer.TokenDiffAdd:      "good",
+		lexer.TokenDiffRemove:   "bad",
+	}
+	for tokenType, color := range want {
+		if got := theme.GetColor(tokenType); got != Bold+color {
+			t.Errorf("%v = %q, want %q", tokenType, got, Bold+color)
+		}
 	}
 }
 
