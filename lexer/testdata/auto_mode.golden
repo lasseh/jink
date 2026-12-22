@@ -112,7 +112,7 @@ INPUT "inet.0: 25 destinations, 30 routes (25 active, 0 holddown, 0 hidden)\n\n0
 3:31 Text " "
 3:32 Value "2w3d"
 3:36 Text " "
-3:37 IPv6 "12:30:45"
+3:37 Value "12:30:45"
 3:45 Text "\n                    "
 4:21 Keyword ">"
 4:22 Text " "

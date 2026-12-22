@@ -2,6 +2,7 @@
 package lexer
 
 import (
+	"net/netip"
 	"regexp"
 	"strings"
 )
@@ -375,29 +376,18 @@ var (
 	}
 
 	// interfacePattern matches JunOS interface naming conventions:
-	//   Physical: ge-0/0/0, xe-1/2/3, et-0/0/0 (Gigabit, 10G, 40/100G Ethernet)
-	//            fe-0/0/0, so-0/0/0 (Fast Ethernet, SONET)
-	//            t1-0/0/0, t3-0/0/0, e1-0/0/0, e3-0/0/0 (T1/T3/E1/E3)
-	//            mge-0/0/0 (management), vcp-0/0/0 (virtual chassis)
-	//   Channelized: ge-0/0/0:0 (channelized with :N suffix)
-	//   Units: ge-0/0/0.100 (logical unit with .N suffix)
-	//   Aggregated: ae0, ae15, reth0 (aggregated Ethernet, redundant Ethernet)
-	//   Loopback: lo0, lo0.0
-	//   Management: em0, me0, vme, fxp0, mxp0, exp0, jsrv (Junos services)
-	//   Virtual: irb, irb.100 (integrated routing/bridging)
-	//            vlan, vlan.100, gr-0/0/0, ip-0/0/0, vt-0/0/0, lt-0/0/0
-	//   Tunnel: st0 (secure tunnel/VPN), gre, ipip
-	//   Services: ms-0/0/0, sp-0/0/0, si-0/0/0 (multiservices, services)
-	//            lsq-0/0/0, rlsq-0/0/0 (link services queuing)
-	//   Internal: pp0, pd0, pe0, lsi, dsc, mtun, pimd, pime, tap, demux, fab
-	//   VXLAN: vtep (VXLAN tunnel endpoint)
-	//   QFX: fti (flexible tunnel interface)
-	//   Special: all (wildcard for all interfaces)
-	interfacePattern  = regexp.MustCompile(`^([gx]e|et|so|fe|at|t1|t3|e1|e3|mge|vcp|si|lsq|rlsq)-\d+/\d+/\d+(:\d+)?(\.\d+)?$|^(ae|reth|lo|em|me|irb|vlan|fab|gr|ip|vt|lt|ms|sp|pp|pd|pe|demux|dsc|mtun|pimd|pime|tap|lsi|st|vtep|fti|jsrv|gre|ipip)\d*(\.\d+)?$|^[efm]xp\d+(\.\d+)?$|^vme(\.\d+)?$|^all$`)
-	ipv4Pattern       = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}$`)
-	ipv4PrefixPattern = regexp.MustCompile(`^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$`)
-	ipv6Pattern       = regexp.MustCompile(`^[0-9a-fA-F:]+:[0-9a-fA-F:]*$`)
-	ipv6PrefixPattern = regexp.MustCompile(`^[0-9a-fA-F:]+:[0-9a-fA-F:]*/\d{1,3}$`)
+	//   With FPC/PIC/port, an optional channel (:N) and unit (.N):
+	//            ge, xe, et, fe, mge (Ethernet), so, at, t1, t3, e1, e3 (SONET, ATM, TDM)
+	//            vcp (virtual chassis), lt, vt, gr, ip, pd, pe, ut, mt, lc (tunnels)
+	//            ms, sp, si, lsq, rlsq, pfe, pfh (services, internal)
+	//   Numbered: ae0, reth0 (aggregated and redundant Ethernet), lo0 (loopback)
+	//            em0, me0, fxp0, mxp0, exp0 (management), fab0 (chassis cluster)
+	//            st0 (secure tunnel), pp0 (PPPoE), fti0 (flexible tunnel), demux0
+	//   Number optional: irb, vlan, vtep, vme, gre, ipip, lsi, dsc, mtun, pimd,
+	//            pime, tap, jsrv
+	//
+	// The numbered names are ordinary words without their number ("me", "st").
+	interfacePattern  = regexp.MustCompile(`^([gx]e|et|so|fe|at|t1|t3|e1|e3|mge|vcp|lt|vt|gr|ip|pd|pe|ut|mt|lc|ms|sp|si|r?lsq|pfe|pfh)-\d+/\d+/\d+(:\d+)?(\.\d+)?$|^(ae|reth|lo|em|me|[efm]xp|fab|st|pp|fti|demux)\d+(\.\d+)?$|^(irb|vlan|vtep|vme|gre|ipip|lsi|dsc|mtun|pimd|pime|tap|jsrv)\d*(\.\d+)?$`)
 	macPattern        = regexp.MustCompile(`^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}(/\d{1,2})?$`)
 	numberPattern     = regexp.MustCompile(`^\d+[gmkGMK]?$`)
 	communityPattern  = regexp.MustCompile(`^\d+:\d+$`)     // BGP community format
@@ -449,17 +439,17 @@ var (
 	}
 
 	statusSymbols = map[string]bool{
-		"*": true, "+": true, "-": true, ">": true,
+		"+": true, "-": true, ">": true,
 		"B": true, "O": true, "I": true, "S": true,
 		"L": true, "D": true,
 	}
 
 	// Show output regex patterns.
-	timeDurationPattern  = regexp.MustCompile(`^(\d+[wdhms])+$|^\d+:\d{2}(:\d{2})?$`)
+	timeDurationPattern  = regexp.MustCompile(`^(\d+[wdhms])+(\d{1,2}:\d{2}(:\d{2})?)?$|^\d{1,2}:\d{2}(:\d{2})?$`)
 	percentagePattern    = regexp.MustCompile(`^\d+(\.\d+)?%$`)
 	byteSizePattern      = regexp.MustCompile(`^\d+(\.\d+)?[KMGTP][Bb]?$`)
-	routeProtocolPattern = regexp.MustCompile(`^\[(BGP|OSPF|OSPF3|ISIS|RIP|Static|Direct|Local|Aggregate)/\d+\]$`)
-	tableNamePattern     = regexp.MustCompile(`^(inet|inet6|mpls|bgp|iso|l2vpn)\.\d+:?$`)
+	routeProtocolPattern = regexp.MustCompile(`^\[[A-Za-z][\w-]*(/-?\d+){1,2}\]$`)
+	tableNamePattern     = regexp.MustCompile(`^([\w-]+\.)?(inet6?|inetflow|inetcolor|mpls|bgp|iso|evpn|mvpn|l[23]vpn|l3vpn-inet6|l2circuit|rtarget|lsdist)\.\d+:?$`)
 	tabularPattern       = regexp.MustCompile(`\w+\s{2,}\w+\s{2,}\w+`)
 
 	// Prompt patterns
@@ -467,7 +457,7 @@ var (
 	// Allows optional command after the prompt character
 	// The \n? at the end handles lines that include trailing newlines
 	// Group 3 captures leading whitespace/control chars (like \r) to preserve them.
-	promptPattern = regexp.MustCompile(`^(\{[^}]+\})?(\[edit[^\]]*\])?([\x00-\x20]*)([\w-]+)@([\w.-]+)([>#])(\s*)(.*?)\n?$`)
+	promptPattern = regexp.MustCompile(`^(\{[^}]+\})?(\[edit[^\]]*\])?([\x00-\x20]*)([\w.-]+)@([\w.-]+)([>#])(\s*)(.*?)\n?$`)
 )
 
 // New creates a new Lexer for the given input.
@@ -580,22 +570,14 @@ func (l *Lexer) nextToken() Token {
 
 	// Handle different token types
 	switch {
-	case ch == '#':
+	case ch == '#' && (l.firstWordOnLine || l.mode() != ParseModeShow):
 		return l.scanComment()
 	case ch == '/' && l.peek(1) == '*':
 		return l.scanBlockComment()
-	case ch == '"':
+	case (ch == '"' || ch == '\'') && l.startsString():
 		isValue := l.expectingValue
 		l.expectingValue = false
-		token := l.scanString('"')
-		if isValue {
-			token.Type = TokenValue
-		}
-		return token
-	case ch == '\'':
-		isValue := l.expectingValue
-		l.expectingValue = false
-		token := l.scanString('\'')
+		token := l.scanString(ch)
 		if isValue {
 			token.Type = TokenValue
 		}
@@ -606,7 +588,7 @@ func (l *Lexer) nextToken() Token {
 	case ch == ';':
 		l.expectingValue = false
 		return l.scanSemicolon()
-	case ch == '<':
+	case ch == '<' && l.startsWildcard():
 		return l.scanWildcard()
 	case ch == '*':
 		l.firstWordOnLine = false
@@ -819,6 +801,30 @@ func (l *Lexer) scanWildcard() Token {
 	}
 }
 
+// startsString reports whether the quote at the current position opens a string.
+// Log messages contain apostrophes and stray quotes, so in show output a string
+// has to end on its line and can't start inside a word.
+func (l *Lexer) startsString() bool {
+	if l.mode() != ParseModeShow {
+		return true
+	}
+	if l.pos > 0 && isAlphanumeric(l.input[l.pos-1]) {
+		return false
+	}
+	rest, _, _ := strings.Cut(l.input[l.pos+1:], "\n")
+	return strings.IndexByte(rest, l.input[l.pos]) >= 0
+}
+
+// startsWildcard reports whether the < at the current position opens a wildcard
+// like <ge-*>. In show output it can also be a bracket around other text.
+func (l *Lexer) startsWildcard() bool {
+	if l.mode() != ParseModeShow {
+		return true
+	}
+	pattern, _, closed := strings.Cut(l.input[l.pos:], ">")
+	return closed && strings.Contains(pattern, "*") && !strings.ContainsAny(pattern, " \t\r\n")
+}
+
 // scanWhitespace scans whitespace characters.
 func (l *Lexer) scanWhitespace() Token {
 	startLine, startCol := l.line, l.col
@@ -842,16 +848,21 @@ func (l *Lexer) scanWord() Token {
 	start := l.pos
 
 	// Read until whitespace or special character
-	for l.pos < len(l.input) {
-		ch := l.input[l.pos]
-		if isWhitespace(ch) || ch == '{' || ch == '}' || ch == ';' || ch == '"' || ch == '\'' || ch == '#' {
-			break
-		}
-		l.advance()
+	end := start + 1
+	for end < len(l.input) && !l.endsWord(l.input[end]) {
+		end++
 	}
 
-	word := l.input[start:l.pos]
-	tokenType := l.classifyWord(word)
+	word := l.input[start:end]
+	var tokenType TokenType
+	if l.mode() == ParseModeShow {
+		word, tokenType = l.splitShowWord(word)
+	} else {
+		tokenType = l.classifyConfigWord(word, strings.ToLower(word))
+	}
+	for range len(word) {
+		l.advance()
+	}
 
 	// After classifying any word, it's no longer the first on the line
 	l.firstWordOnLine = false
@@ -864,21 +875,68 @@ func (l *Lexer) scanWord() Token {
 	}
 }
 
-// classifyWord determines the token type for a word.
-func (l *Lexer) classifyWord(word string) TokenType {
-	// Auto-detect mode on first classification if needed
+// endsWord reports whether ch ends a word. In show output ' and # can be part of
+// one, as in "didn't" and "State|#Active".
+func (l *Lexer) endsWord(ch byte) bool {
+	switch ch {
+	case '{', '}', ';', '"':
+		return true
+	case '\'', '#':
+		return l.mode() != ParseModeShow
+	default:
+		return isWhitespace(ch)
+	}
+}
+
+// mode returns the parse mode, detecting it first if needed.
+func (l *Lexer) mode() ParseMode {
 	if l.parseMode == ParseModeAuto && !l.detectedMode {
 		l.parseMode = l.detectParseMode()
 		l.detectedMode = true
 	}
+	return l.parseMode
+}
 
-	lower := strings.ToLower(word)
-
-	if l.parseMode == ParseModeShow {
-		return l.classifyShowWord(word, lower)
+// splitShowWord returns the first token of a word in show output. Punctuation,
+// a +port or a %zone around a known value becomes a token of its own, so the
+// address in "(10.0.0.1+179)," is found. Other words stay whole.
+func (l *Lexer) splitShowWord(word string) (string, TokenType) {
+	if value, tokenType := l.trimShowWord(word); tokenType != TokenIdentifier {
+		return value, tokenType
 	}
+	inner := strings.TrimLeft(word, "([<'\"")
+	if opening := len(word) - len(inner); opening > 0 && inner != "" {
+		if _, tokenType := l.trimShowWord(inner); tokenType != TokenIdentifier {
+			return word[:opening], TokenIdentifier
+		}
+	}
+	return word, TokenIdentifier
+}
 
-	return l.classifyConfigWord(word, lower)
+// trimShowWord drops as much from the end of word as it takes to find a known
+// value. It returns TokenIdentifier when there is none.
+func (l *Lexer) trimShowWord(word string) (string, TokenType) {
+	if tokenType := l.classifyShowWord(word, strings.ToLower(word)); tokenType != TokenIdentifier {
+		return word, tokenType
+	}
+	value := word
+	if i := strings.IndexAny(value, "+%'"); i >= 0 {
+		value = value[:i]
+	}
+	for value != "" {
+		lower := strings.ToLower(value)
+		// "25 active," counts routes. It isn't the BGP state Active.
+		if len(value) < len(word) && lower != "active" {
+			if tokenType := l.classifyShowWord(value, lower); tokenType != TokenIdentifier {
+				return value, tokenType
+			}
+		}
+		if strings.IndexByte(",.:)]>", value[len(value)-1]) < 0 {
+			break
+		}
+		value = value[:len(value)-1]
+	}
+	return word, TokenIdentifier
 }
 
 // classifyConfigWord handles configuration syntax classification.
@@ -919,6 +977,11 @@ func (l *Lexer) classifyConfigWord(word, lower string) TokenType {
 		return TokenKeyword
 	}
 
+	// The interface wildcard, as in "interface all". In show output it's a word.
+	if word == "all" {
+		return TokenInterface
+	}
+
 	// Fall through to shared patterns (IPs, interfaces, MACs, numbers, etc.)
 	if result := l.classifySharedPatterns(word); result != TokenIdentifier {
 		return result
@@ -950,7 +1013,7 @@ func (l *Lexer) classifyShowWord(word, lower string) TokenType {
 		return TokenStateNeutral
 	}
 
-	// Status symbols are single-char route markers (*, +, -, >) or protocol
+	// Status symbols are single-char route markers (+, -, >) or protocol
 	// indicators (B, O, I, S, L, D). Limit to 2 chars to avoid matching words.
 	if len(word) <= 2 && statusSymbols[word] {
 		return TokenStatusSymbol
@@ -985,33 +1048,60 @@ func (l *Lexer) classifyShowWord(word, lower string) TokenType {
 // classifySharedPatterns handles patterns common to both config and show modes.
 func (l *Lexer) classifySharedPatterns(word string) TokenType {
 	// Check patterns - order matters! More specific patterns first.
-	if interfacePattern.MatchString(word) {
+	if isInterface(word) {
 		return TokenInterface
 	}
-	if ipv4PrefixPattern.MatchString(word) {
-		return TokenIPv4Prefix
-	}
-	if ipv4Pattern.MatchString(word) {
-		return TokenIPv4
-	}
-	// Check MAC and community BEFORE IPv6 (IPv6 regex is too broad)
 	if macPattern.MatchString(word) {
 		return TokenMAC
 	}
 	if communityPattern.MatchString(word) {
 		return TokenCommunity
 	}
-	if ipv6PrefixPattern.MatchString(word) {
-		return TokenIPv6Prefix
-	}
-	if ipv6Pattern.MatchString(word) {
-		return TokenIPv6
+	if tokenType := classifyAddress(word); tokenType != TokenIdentifier {
+		return tokenType
 	}
 	if numberPattern.MatchString(word) {
 		return TokenNumber
 	}
 
 	return TokenIdentifier
+}
+
+// isInterface reports whether word is a JunOS interface name. The pattern is slow,
+// so skip words that can't match: names end in a digit, or have no number and at
+// most four letters.
+func isInterface(word string) bool {
+	last := word[len(word)-1]
+	return (last >= '0' && last <= '9' || len(word) <= len("vlan")) && interfacePattern.MatchString(word)
+}
+
+// classifyAddress returns the token type of an IP address or prefix, or
+// TokenIdentifier when word is neither.
+func classifyAddress(word string) TokenType {
+	// Parse errors allocate, so rule out ordinary words first.
+	if !strings.ContainsAny(word, ".:") || strings.Trim(word, "0123456789abcdefABCDEF.:/") != "" {
+		return TokenIdentifier
+	}
+	if strings.Contains(word, "/") {
+		prefix, err := netip.ParsePrefix(word)
+		switch {
+		case err != nil:
+			return TokenIdentifier
+		case prefix.Addr().Is4():
+			return TokenIPv4Prefix
+		default:
+			return TokenIPv6Prefix
+		}
+	}
+	addr, err := netip.ParseAddr(word)
+	switch {
+	case err != nil:
+		return TokenIdentifier
+	case addr.Is4():
+		return TokenIPv4
+	default:
+		return TokenIPv6
+	}
 }
 
 // Helper methods

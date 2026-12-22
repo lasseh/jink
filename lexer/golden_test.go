@@ -56,6 +56,15 @@ var showModeCorpus = []string{
 	"   ",
 	"\ttabbed 10.0.0.3\r\n",
 	"multi\nline 10.0.0.4 down\nthird up",
+	"BGP peer 10.0.0.1, 10.0.0.2: (10.0.0.3) [2001:db8::1] down",
+	"Peer: 192.0.2.1+179 AS 65001 Local: 192.0.2.2+51234 AS 65002",
+	"next hop fe80::1%ge-0/0/0.0 on ge-0/0/1, ge-0/0/2.100.",
+	"peer didn't respond 10.0.0.1, the peer's last error #5 10.0.0.2",
+	"value < 10.0.0.1 and <10.0.0.2> but interfaces <ge-*>",
+	"unclosed \"quote 10.0.0.1",
+	"clear all sessions, let me see the ip of st and pe",
+	"ISIS 10.0.0.0/24 *[IS-IS/15] 3d12:30, metric 20 CUST.inet.0: bgp.l3vpn.0",
+	"RT 65001:10 up 5:30 Dead: 35",
 }
 
 // configModeCorpus holds the configuration importers render.

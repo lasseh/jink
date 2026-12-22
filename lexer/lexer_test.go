@@ -1,6 +1,7 @@
 package lexer
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1520,5 +1521,71 @@ func TestCommandMode(t *testing.T) {
 		if got := CommandMode(line); got != want {
 			t.Errorf("CommandMode(%q) = %v, want %v", line, got, want)
 		}
+	}
+}
+
+// valuesOf returns the values of all tokens of one type.
+func valuesOf(tokens []Token, tokenType TokenType) []string {
+	var values []string
+	for _, tok := range tokens {
+		if tok.Type == tokenType {
+			values = append(values, tok.Value)
+		}
+	}
+	return values
+}
+
+func TestShowModeFindsValuesInText(t *testing.T) {
+	tests := []struct {
+		input string
+		typ   TokenType
+		want  []string
+	}{
+		{"peers 10.0.0.1, 10.0.0.2: (10.0.0.3), [10.0.0.4].", TokenIPv4, []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"}},
+		{"Peer: 10.0.0.1+179 Local: 10.0.0.2+5000,", TokenIPv4, []string{"10.0.0.1", "10.0.0.2"}},
+		{"peer didn't respond 10.0.0.1 isn't up", TokenIPv4, []string{"10.0.0.1"}},
+		{"10.0.0.1's peer isn't 10.0.0.2", TokenIPv4, []string{"10.0.0.1", "10.0.0.2"}},
+		{"error #5 from 10.0.0.1", TokenIPv4, []string{"10.0.0.1"}},
+		{"a < 10.0.0.1 or <10.0.0.2>", TokenIPv4, []string{"10.0.0.1", "10.0.0.2"}},
+		{"open \"quote 10.0.0.1\nnext \"line\"", TokenIPv4, []string{"10.0.0.1"}},
+		{"999.0.0.1 10.0.0.1.5 10.0.0.1/33", TokenIPv4, nil},
+		{"via fe80::1%ge-0/0/0.0 or 2001:db8::, ::ffff:10.0.0.1", TokenIPv6, []string{"fe80::1", "2001:db8::", "::ffff:10.0.0.1"}},
+		{"Dead: 12:30:45 3d12:30 added: 1:2", TokenIPv6, nil},
+		{"(10.0.0.0/24), 2001:db8::/32.", TokenIPv4Prefix, []string{"10.0.0.0/24"}},
+		{"(10.0.0.0/24), 2001:db8::/32.", TokenIPv6Prefix, []string{"2001:db8::/32"}},
+		{"on ge-0/0/0, (ae0.100) and gr-0/0/0: lt-0/0/0.1", TokenInterface, []string{"ge-0/0/0", "ae0.100", "gr-0/0/0", "lt-0/0/0.1"}},
+		{"let me clear all of the ip, st, pe, em and pe1", TokenInterface, nil},
+		{"vtep.32769 vlan100 irb fxp0.0 vme pfe-0/0/0 et-0/0/1:3.5", TokenInterface, []string{"vtep.32769", "vlan100", "irb", "fxp0.0", "vme", "pfe-0/0/0", "et-0/0/1:3.5"}},
+		{"*[IS-IS/15] [BGP/170/-101], [Access-internal/12] [edit/x]", TokenRouteProtocol, []string{"[IS-IS/15]", "[BGP/170/-101]", "[Access-internal/12]"}},
+		{"CUST.inet.0: bgp.l3vpn.0 bgp.evpn.0 inet.3, foo.0", TokenTableName, []string{"CUST.inet.0:", "bgp.l3vpn.0", "bgp.evpn.0", "inet.3"}},
+		{"65001:10 65001:100", TokenCommunity, []string{"65001:10", "65001:100"}},
+		{"5:30 12:30:45, 3d12:30 1w2d", TokenTimeDuration, []string{"5:30", "12:30:45", "3d12:30", "1w2d"}},
+		{"(25 active, link down, Idle.", TokenStateBad, []string{"down", "Idle"}},
+		{"user 'root' via \"ssh\"", TokenString, []string{"'root'", "\"ssh\""}},
+		{"( [ < ' \" + % , ):", TokenIPv4, nil},
+		{"# comment 10.0.0.1", TokenComment, []string{"# comment 10.0.0.1"}},
+	}
+	for _, tt := range tests {
+		lex := New(tt.input)
+		lex.SetParseMode(ParseModeShow)
+		tokens := lex.Tokenize()
+		if got := valuesOf(tokens, tt.typ); !slices.Equal(got, tt.want) {
+			t.Errorf("%q: %v tokens = %q, want %q", tt.input, tt.typ, got, tt.want)
+		}
+
+		var text strings.Builder
+		for _, tok := range tokens {
+			text.WriteString(tok.Value)
+		}
+		if text.String() != tt.input {
+			t.Errorf("tokens of %q spell %q", tt.input, text.String())
+		}
+	}
+}
+
+func TestPromptUserWithDot(t *testing.T) {
+	const prompt = "first.last@r1> show version"
+	if !IsPrompt(prompt) || CommandMode(prompt) != ParseModeShow {
+		t.Errorf("%q is not seen as a prompt with a show command", prompt)
 	}
 }
