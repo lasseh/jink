@@ -135,7 +135,7 @@ func buildTheme(p *palette) *Theme {
 			lexer.TokenColumnHeader:  Bold + p.Foreground,
 			lexer.TokenStatusSymbol:  Bold + p.Protocol,
 			lexer.TokenTimeDuration:  p.Duration,
-			lexer.TokenPercentage:    p.StateGood,
+			lexer.TokenPercentage:    p.Number,
 			lexer.TokenByteSize:      p.Protocol,
 			lexer.TokenRouteProtocol: Bold + p.RouteProtocol,
 			lexer.TokenTableName:     Bold + p.TableName,
