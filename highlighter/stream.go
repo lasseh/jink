@@ -18,6 +18,8 @@ const (
 	// lineContextLimit caps the text kept for lexing the rest of a line, which
 	// bounds the work per write on very long lines.
 	lineContextLimit = 1024
+
+	commentStart = "/*"
 )
 
 // Stream highlights a byte stream that arrives in arbitrary chunks, such as PTY
@@ -41,6 +43,8 @@ type Stream struct {
 	inString     bool            // inside a string sequence too long to hold
 	line         []byte          // text already written on the current line
 	mode         lexer.ParseMode // mode carried over from earlier lines
+	inComment    bool            // the line started inside a /* */ comment
+	commentOpen  bool            // the line so far ends inside a /* */ comment
 }
 
 // NewStream returns a Stream that highlights everything written to it and
@@ -147,7 +151,7 @@ func (s *Stream) writeText(out *bytes.Buffer, text string) {
 		s.writeRun(out, text[:i])
 		out.WriteByte(text[i])
 		if text[i] != '\b' {
-			s.line = s.line[:0]
+			s.endLine()
 		} else if len(s.line) > 0 {
 			_, size := utf8.DecodeLastRune(s.line)
 			s.line = s.line[:len(s.line)-size]
@@ -174,11 +178,19 @@ func (s *Stream) writeRun(out *bytes.Buffer, run string) {
 	// A prompt ends the previous command's output, so its mode ends here too.
 	if lexer.IsPrompt(line) {
 		s.mode = lexer.ParseModeAuto
+		s.inComment = false
 	} else if mode := lexer.DetectMode(line); mode != lexer.ParseModeAuto {
 		s.mode = mode
 	}
 
-	out.WriteString(s.h.renderTokens(tokenize(line, s.mode), len(s.line)))
+	skip := len(s.line)
+	if s.inComment {
+		line = commentStart + line
+		skip += len(commentStart)
+	}
+	tokens := tokenize(line, s.mode)
+	s.commentOpen = s.mode != lexer.ParseModeShow && endsInComment(tokens)
+	out.WriteString(s.h.renderTokens(tokens, skip))
 	s.remember(run)
 }
 
@@ -186,8 +198,29 @@ func (s *Stream) writeRun(out *bytes.Buffer, run string) {
 func (s *Stream) remember(run string) {
 	s.line = append(s.line, run...)
 	if len(s.line) > lineContextLimit {
-		s.line = s.line[:0]
+		s.endLine()
 	}
+}
+
+// endLine drops the line context, except for a comment that is still open.
+func (s *Stream) endLine() {
+	if len(s.line) > 0 {
+		s.inComment = s.commentOpen
+	}
+	s.line = s.line[:0]
+}
+
+// endsInComment reports whether tokens end inside a /* */ comment that began
+// the line, as JunOS comments do. "ls /*" in a shell doesn't count.
+func endsInComment(tokens []lexer.Token) bool {
+	for i, token := range tokens {
+		if strings.TrimSpace(token.Value) != "" {
+			comment := token.Value
+			return i == len(tokens)-1 && strings.HasPrefix(comment, commentStart) &&
+				(len(comment) < len("/**/") || !strings.HasSuffix(comment, "*/"))
+		}
+	}
+	return false
 }
 
 // incompleteRuneStart returns the index where a UTF-8 character cut off at the

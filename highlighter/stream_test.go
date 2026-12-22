@@ -269,6 +269,34 @@ func TestStreamBackspaceRemovesWholeCharacter(t *testing.T) {
 	}
 }
 
+func TestStreamCommentAcrossLines(t *testing.T) {
+	theme := DefaultTheme()
+	inComment := func(output, text string) bool {
+		return strings.Contains(output, theme.GetColor(lexer.TokenComment)+text)
+	}
+	tests := []struct {
+		name  string
+		input string
+		want  bool // whether "set" is part of a comment
+	}{
+		{"continued", "/* core\n   set system\n*/\n", true},
+		{"continued after an empty line", "    /* core\r\n\r\nset system */\r\n", true},
+		{"closed", "/* core\n link */\nset system\n", false},
+		{"closed on its line", "/* core */\nset system\n", false},
+		{"not at the start of a line", "ls /*\nset system\n", false},
+		{"ended by a prompt", "/* core\nuser@r1> \nset system\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := runStream(t, strings.SplitAfter(tt.input, "\n"))
+			if got := inComment(output, "set") || inComment(output, "   set"); got != tt.want {
+				t.Errorf("set in a comment = %v, want %v: %q", got, tt.want, output)
+			}
+			assertPreserved(t, tt.input, chunk(tt.input, 3))
+		})
+	}
+}
+
 // failingWriter fails every write.
 type failingWriter struct{}
 
