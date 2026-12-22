@@ -2,6 +2,7 @@
 package terminal
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -69,8 +70,16 @@ func (t *Terminal) SetEnabled(enabled bool) {
 	t.enabled = enabled
 }
 
-// Run starts the command and processes its output with highlighting.
+// Run starts the command and processes its output with highlighting. The command
+// gets a PTY only when stdin and stdout are both terminals.
 func (t *Terminal) Run() error {
+	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
+		return t.runDirect()
+	}
+	if !isTerminal(os.Stderr) {
+		t.cmd.Stderr = os.Stderr // redirected, so keep it apart from the output
+	}
+
 	// Start the command with a PTY
 	ptmx, err := pty.Start(t.cmd)
 	if err != nil {
@@ -138,6 +147,43 @@ func (t *Terminal) Run() error {
 		return fmt.Errorf("command finished: %w", err)
 	}
 	return nil
+}
+
+// runDirect runs the command on this process's own streams, so piped and
+// redirected data passes through unchanged. Only stdout is highlighted.
+func (t *Terminal) runDirect() error {
+	t.cmd.Stdin, t.cmd.Stdout, t.cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	flush := func() error { return nil }
+	if t.enabled {
+		stream := t.highlighter.NewStream(os.Stdout)
+		t.cmd.Stdout, flush = stream, stream.Flush
+	}
+
+	// The command decides how to end, and this process reports it. Ctrl-C and
+	// Ctrl-\ reach the command from the terminal, the other signals don't.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigCh)
+
+	if err := t.cmd.Start(); err != nil {
+		return fmt.Errorf("starting command: %w", err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- t.cmd.Wait() }()
+	for {
+		select {
+		case sig := <-sigCh:
+			if sig == syscall.SIGTERM || sig == syscall.SIGHUP {
+				_ = t.cmd.Process.Signal(sig) // fails only when it has already exited
+			}
+		case err := <-finished:
+			return errors.Join(err, flush())
+		}
+	}
+}
+
+func isTerminal(f *os.File) bool {
+	return term.IsTerminal(int(f.Fd()))
 }
 
 // processOutput reads from the PTY and writes the output, highlighted unless

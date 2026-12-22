@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -8,10 +9,14 @@ import (
 	"os/exec"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/creack/pty"
 	"golang.org/x/term"
+
+	"github.com/lasseh/jink/highlighter"
+	"github.com/lasseh/jink/lexer"
 )
 
 // ttyRun is a jink process running on a PTY.
@@ -92,6 +97,78 @@ func TestWrapHighlightsOnTTY(t *testing.T) {
 func TestWrapPropagatesExitCode(t *testing.T) {
 	if _, code := startOnTTY(t, nil, "sh", "-c", "exit 7").wait(); code != 7 {
 		t.Errorf("exit code %d, want 7", code)
+	}
+}
+
+func TestWrapKeepsRedirectedStreamsApart(t *testing.T) {
+	const script = `printf 'set a\nset b\n'; echo oops >&2; exit 7`
+	var stdout, stderr bytes.Buffer
+
+	for name, setup := range map[string]func(*exec.Cmd){
+		"stdout": func(c *exec.Cmd) { c.Stdout, c.Stderr = &stdout, &stderr },
+		"stderr": func(c *exec.Cmd) { c.Stderr = &stderr },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout.Reset()
+			stderr.Reset()
+			shown, code := startOnTTY(t, setup, "sh", "-c", script).wait()
+			if code != 7 {
+				t.Errorf("exit code %d, want 7", code)
+			}
+			if stderr.String() != "oops\n" || strings.Contains(shown, "oops") {
+				t.Errorf("stderr %q, terminal %q: want oops only in stderr", stderr.String(), shown)
+			}
+			if name == "stdout" && stdout.String() != "set a\nset b\n" {
+				t.Errorf("stdout = %q, want the command's bytes unchanged", stdout.String())
+			}
+		})
+	}
+}
+
+func TestWrapWithoutTTY(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"piped input", []string{"cat"}, "set system\n\x00\xff\r\n"},
+		{"color forced", []string{"--color=always", "echo", "set"}, highlighter.DefaultTheme().GetColor(lexer.TokenCommand) + "set" + highlighter.Reset + "\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := jink(tt.args...)
+			cmd.Stdin = strings.NewReader("set system\n\x00\xff\r\n")
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, output)
+			}
+			if string(output) != tt.want {
+				t.Errorf("got %q, want %q", output, tt.want)
+			}
+		})
+	}
+}
+
+func TestWrapWithoutTTYForwardsSIGTERM(t *testing.T) {
+	cmd := jink("sh", "-c", `trap 'echo bye; exit 3' TERM; echo ready; while :; do sleep 0.05; done`)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewReader(stdout)
+	if line, err := lines.ReadString('\n'); line != "ready\n" {
+		t.Fatalf("got %q, %v", line, err)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	rest, _ := io.ReadAll(lines)
+	_ = cmd.Wait()
+	if string(rest) != "bye\n" || cmd.ProcessState.ExitCode() != 3 {
+		t.Errorf("got %q and exit code %d, want bye and 3", rest, cmd.ProcessState.ExitCode())
 	}
 }
 
