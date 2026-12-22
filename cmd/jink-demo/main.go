@@ -4,6 +4,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/lasseh/jink/highlighter"
@@ -340,13 +341,18 @@ func main() {
 		return
 	}
 
+	theme, ok := highlighter.LookupTheme(themeName)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "Error: unknown theme %q (available: %s)\n",
+			themeName, strings.Join(highlighter.ThemeNames(), ", "))
+		os.Exit(1)
+	}
+	hl := highlighter.NewWithTheme(theme)
+
 	if showOutput {
-		showShowOutputDemo(themeName)
+		showShowOutputDemo(themeName, hl)
 		return
 	}
-
-	theme := highlighter.ThemeByName(themeName)
-	hl := highlighter.NewWithTheme(theme)
 
 	config := sampleConfig
 	if setFormat {
@@ -373,24 +379,19 @@ set firewall family inet filter protect term 1 then accept
 	}
 }
 
-func showShowOutputDemo(themeName string) {
-	theme := highlighter.ThemeByName(themeName)
-	hl := highlighter.NewWithTheme(theme)
-
+// showShowOutputDemo prints a session the way "jink ssh" colors it.
+func showShowOutputDemo(themeName string, hl *highlighter.Highlighter) {
 	fmt.Printf("\n=== JunOS Show Output Highlighting Demo (Theme: %s) ===\n", themeName)
 
-	fmt.Println("\n--- show bgp summary ---")
-	fmt.Println(hl.HighlightShowOutput(sampleBGPSummary))
-
-	fmt.Println("\n--- show ospf neighbor ---")
-	fmt.Println(hl.HighlightShowOutput(sampleOSPFNeighbors))
-
-	fmt.Println("\n--- show interfaces terse ---")
-	fmt.Println(hl.HighlightShowOutput(sampleInterfaceTerse))
-
-	fmt.Println("\n--- show route ---")
-	fmt.Println(hl.HighlightShowOutput(sampleRouteTable))
-
-	fmt.Println("\n--- show chassis hardware ---")
-	fmt.Println(hl.HighlightShowOutput(sampleChassisHardware))
+	stream := hl.NewStream(os.Stdout)
+	for _, sample := range []struct{ command, output string }{
+		{"show bgp summary", sampleBGPSummary},
+		{"show ospf neighbor", sampleOSPFNeighbors},
+		{"show interfaces terse", sampleInterfaceTerse},
+		{"show route", sampleRouteTable},
+		{"show chassis hardware", sampleChassisHardware},
+	} {
+		_, _ = fmt.Fprintf(stream, "\nadmin@router-01> %s\n%s", sample.command, sample.output)
+	}
+	fmt.Println()
 }
