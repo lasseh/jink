@@ -1071,6 +1071,9 @@ func (l *Lexer) classifySharedPatterns(word string) TokenType {
 // so skip words that can't match: names end in a digit, or have no number and at
 // most four letters.
 func isInterface(word string) bool {
+	if word == "" {
+		return false
+	}
 	last := word[len(word)-1]
 	return (last >= '0' && last <= '9' || len(word) <= len("vlan")) && interfacePattern.MatchString(word)
 }

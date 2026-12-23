@@ -53,6 +53,10 @@ func FuzzTokenize(f *testing.F) {
 			check(t, lex.Tokenize(), m, in)
 		}
 
-		_ = IsPrompt(in) // must not panic on arbitrary input
+		// These must not panic on arbitrary input.
+		_ = IsPrompt(in)
+		_ = IsJunOS(in)
+		_ = DetectMode(in)
+		_ = CommandMode(in)
 	})
 }
