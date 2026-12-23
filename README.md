@@ -63,6 +63,18 @@ jink ssh admin@192.168.1.1
 jink ssh -p 2222 admin@router.example.com
 ```
 
+The output of a `show` command is colored as show output. Other text is colored
+as configuration, unless it looks like show output. Text that the remote side
+styles itself, and full-screen programs such as `vim`, are left alone.
+
+When stdin or stdout is not a terminal, the command runs without a PTY, so
+redirected data isn't altered. Output is still colored if it goes to a terminal:
+
+```bash
+jink ssh admin@router "show version" > version.txt   # plain text
+jink ssh admin@router < commands.txt
+```
+
 ### Pipe Configuration Files
 
 ```bash
@@ -246,8 +258,9 @@ fmt.Println(highlighter.ThemeNames()) // [tokyonight vibrant solarized ...]
 ### Streaming
 
 `Highlight` works on complete text. For output that arrives in chunks, such as
-a PTY, wrap the destination in a `Stream`. It keeps escape sequences whole,
-lexes each chunk in the context of its line, and never delays output.
+a PTY, wrap the destination in a `Stream`. It lexes each chunk in the context of
+its line and writes it at once. Only an escape sequence or UTF-8 character cut
+off at the end of a chunk is held back until the next one.
 
 ```go
 import "github.com/lasseh/jink/highlighter"
@@ -256,7 +269,7 @@ hl := highlighter.New()
 stream := hl.NewStream(os.Stdout)
 
 io.Copy(stream, ptmx)
-stream.Flush() // writes any unfinished escape sequence
+stream.Flush() // writes anything still held back
 ```
 
 Use `NewDetectingStream` to pass text through unchanged until it looks like
@@ -293,7 +306,7 @@ for _, tok := range tokens {
 2. **Highlighter**: Applies ANSI color codes based on token types and selected theme
 3. **Terminal**: Wraps commands with a PTY for real-time output processing
 
-The highlighter includes heuristics to detect JunOS configuration and avoid highlighting unrelated text.
+Piped text is passed through unchanged until a line looks like JunOS. The output of a wrapped command is highlighted without that check.
 
 ## License
 
